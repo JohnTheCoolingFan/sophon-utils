@@ -5,9 +5,11 @@ use prost::Message;
 use reqwest::Client;
 use serde::de::DeserializeOwned;
 
-use crate::{GameEdition, SophonError, api::schemas::ApiResponse};
+use crate::{GameEdition, api::schemas::ApiResponse};
 
+mod error;
 pub mod schemas;
+pub use error::ApiError;
 
 mod api_wrapper_macros;
 pub(crate) use api_wrapper_macros::*;
@@ -26,7 +28,7 @@ pub struct ApiContextWrapper<'ctx, T> {
     pub value: T,
 }
 
-pub type ApiResult<'ctx, T> = Result<ApiContextWrapper<'ctx, T>, SophonError>;
+pub type ApiResult<'ctx, T> = Result<ApiContextWrapper<'ctx, T>, ApiError>;
 
 impl<T: Copy> Copy for ApiContextWrapper<'_, T> {}
 
@@ -39,7 +41,7 @@ impl ApiContext {
     pub(crate) async fn api_get_request<T: DeserializeOwned>(
         &self,
         url: impl AsRef<str>,
-    ) -> Result<T, SophonError> {
+    ) -> Result<T, ApiError> {
         let response = self
             .client
             .get(url.as_ref())
@@ -47,14 +49,14 @@ impl ApiContext {
             .await?
             .error_for_status()?;
 
-        Ok(response.json::<ApiResponse<T>>().await?.data)
+        response.json::<ApiResponse<T>>().await?.get()
     }
 
     #[allow(unused)]
     pub(crate) async fn api_post_request<T: DeserializeOwned>(
         &self,
         url: impl AsRef<str>,
-    ) -> Result<T, SophonError> {
+    ) -> Result<T, ApiError> {
         let response = self
             .client
             .post(url.as_ref())
@@ -62,14 +64,14 @@ impl ApiContext {
             .await?
             .error_for_status()?;
 
-        Ok(response.json::<ApiResponse<T>>().await?.data)
+        response.json::<ApiResponse<T>>().await?.get()
     }
 
     #[allow(unused)]
     pub(crate) async fn api_get_request_raw(
         &self,
         url: impl AsRef<str>,
-    ) -> Result<String, SophonError> {
+    ) -> Result<String, ApiError> {
         let response = self
             .client
             .get(url.as_ref())
@@ -84,7 +86,7 @@ impl ApiContext {
     pub(crate) async fn api_post_request_raw(
         &self,
         url: impl AsRef<str>,
-    ) -> Result<String, SophonError> {
+    ) -> Result<String, ApiError> {
         let response = self
             .client
             .post(url.as_ref())
@@ -140,8 +142,8 @@ impl<'ctx, T> From<ApiContextWrapper<'ctx, Option<T>>> for Option<ApiContextWrap
     }
 }
 
-impl<'ctx, T> From<ApiContextWrapper<'ctx, Result<T, SophonError>>> for ApiResult<'ctx, T> {
-    fn from(value: ApiContextWrapper<'ctx, Result<T, SophonError>>) -> Self {
+impl<'ctx, T> From<ApiContextWrapper<'ctx, Result<T, ApiError>>> for ApiResult<'ctx, T> {
+    fn from(value: ApiContextWrapper<'ctx, Result<T, ApiError>>) -> Self {
         value.value.map(|v| ApiContextWrapper {
             ctx: value.ctx,
             value: v,
@@ -163,7 +165,7 @@ pub async fn get_protobuf_from_url<T>(
     client: &Client,
     url: impl AsRef<str>,
     compression: bool,
-) -> Result<T, SophonError>
+) -> Result<T, ApiError>
 where
     T: Message,
     T: Default,
@@ -173,27 +175,25 @@ where
     let compressed_manifest = response.bytes().await?;
 
     let protobuf_bytes = if compression {
-        zstd::decode_all(&*compressed_manifest).unwrap()
+        zstd::decode_all(&*compressed_manifest)?
     } else {
         compressed_manifest.into()
     };
 
-    let parsed_manifest = T::decode(protobuf_bytes.as_slice()).unwrap();
-
-    Ok(parsed_manifest)
+    T::decode(protobuf_bytes.as_slice()).map_err(Into::into)
 }
 
 pub async fn get_protobuf_from_url_raw(
     client: &Client,
     url: impl AsRef<str>,
     compression: bool,
-) -> Result<Bytes, SophonError> {
+) -> Result<Bytes, ApiError> {
     let response = client.get(url.as_ref()).send().await?.error_for_status()?;
 
     let compressed_manifest = response.bytes().await?;
 
     let protobuf_bytes = if compression {
-        zstd::decode_all(&*compressed_manifest).unwrap().into()
+        zstd::decode_all(&*compressed_manifest)?.into()
     } else {
         compressed_manifest
     };
@@ -203,7 +203,7 @@ pub async fn get_protobuf_from_url_raw(
 
 /// Try to decode protobuf from a binary blob. Tries to decompress the data using zstd, and if
 /// that fails, assumes the data is uncompressed
-pub fn decode_protobuf<T>(data: &[u8]) -> Result<T, SophonError>
+pub fn decode_protobuf<T>(data: &[u8]) -> Result<T, ApiError>
 where
     T: Message,
     T: Default,
@@ -219,6 +219,5 @@ where
         .map(Cow::Owned)
         .unwrap_or(Cow::Borrowed(data));
 
-    T::decode(decomperssed_data.as_ref())
-        .map_err(|err| SophonError::IoError(std::io::Error::other(err)))
+    T::decode(decomperssed_data.as_ref()).map_err(Into::into)
 }

@@ -5,7 +5,10 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
 use super::sophon_manifests::{DownloadInfo, Manifest, ManifestStats};
-use crate::{SophonError, api::ApiContextWrapper, protos::SophonPatchProto};
+use crate::{
+    api::{ApiContextWrapper, ApiError},
+    protos::SophonPatchProto,
+};
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDiffs {
@@ -56,7 +59,7 @@ impl SophonDiff {
     }
 
     /// Recommended to use [`ApiContextWrapper::patch_manifest`] instead
-    pub async fn patch_manifest(&self, client: &Client) -> Result<SophonPatchProto, SophonError> {
+    pub async fn patch_manifest(&self, client: &Client) -> Result<SophonPatchProto, ApiError> {
         crate::api::get_protobuf_from_url(
             client,
             self.manifest_url(),
@@ -66,7 +69,7 @@ impl SophonDiff {
     }
 
     /// Recommended to use [`ApiContextWrapper::patch_manifest_raw`] instead
-    pub async fn patch_manifest_raw(&self, client: &Client) -> Result<Bytes, SophonError> {
+    pub async fn patch_manifest_raw(&self, client: &Client) -> Result<Bytes, ApiError> {
         crate::api::get_protobuf_from_url_raw(
             client,
             self.manifest_url(),

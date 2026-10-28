@@ -2,7 +2,10 @@ use bytes::Bytes;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use crate::{SophonError, api::ApiContextWrapper, protos::SophonManifestProto};
+use crate::{
+    api::{ApiContextWrapper, ApiError},
+    protos::SophonManifestProto,
+};
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDownloads {
@@ -51,13 +54,13 @@ impl SophonDownloadInfo {
         format!("{url_prefix}{url_suffix}/{manifest_id}")
     }
 
-    async fn download_manifest(&self, client: &Client) -> Result<SophonManifestProto, SophonError> {
+    async fn download_manifest(&self, client: &Client) -> Result<SophonManifestProto, ApiError> {
         let url = self.manifest_url();
         crate::api::get_protobuf_from_url(client, url, self.manifest_download.compression == 1)
             .await
     }
 
-    async fn download_manifest_raw(&self, client: &Client) -> Result<Bytes, SophonError> {
+    async fn download_manifest_raw(&self, client: &Client) -> Result<Bytes, ApiError> {
         let url = self.manifest_url();
         crate::api::get_protobuf_from_url_raw(client, url, self.manifest_download.compression == 1)
             .await

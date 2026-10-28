@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use sophon_diff::SophonDiff;
 use sophon_manifests::SophonDownloadInfo;
 
+use crate::api::ApiError;
+
 pub mod game_branches;
 pub mod game_configs;
 pub mod game_scan_info;
@@ -11,9 +13,21 @@ pub mod sophon_manifests;
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiResponse<T> {
-    pub retcode: i16,
-    pub message: String,
-    pub data: T,
+    retcode: i16,
+    message: String,
+    data: Option<T>,
+}
+
+impl<T> ApiResponse<T> {
+    pub fn get(self) -> Result<T, ApiError> {
+        match self.data {
+            Some(val) => Ok(val),
+            None => Err(ApiError::ApiError {
+                retcode: self.retcode,
+                message: self.message,
+            }),
+        }
+    }
 }
 
 #[allow(clippy::large_enum_variant)]
