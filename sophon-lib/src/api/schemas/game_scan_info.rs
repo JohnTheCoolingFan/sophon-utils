@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::ApiContext;
 
+/// See also [`ApiContext::game_scan`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameScanInfo {
     pub game_scan_info: Vec<ScanInfo>,

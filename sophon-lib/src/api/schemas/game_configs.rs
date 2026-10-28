@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::api::ApiContext;
 
 /// Cut down game configs version, only keeping the relevant information, used for autodetect stuff
+///
+/// See also [`ApiContext::game_configs`]
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GameConfigs {
     pub launch_configs: Vec<GameLaunchConfig>,

@@ -11,6 +11,7 @@ pub mod package;
 pub mod sophon_diff;
 pub mod sophon_manifests;
 
+/// Deserialization helper for handling the additional error reporting layer in the API
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiResponse<T> {
     retcode: i16,

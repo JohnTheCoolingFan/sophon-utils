@@ -10,6 +10,9 @@ use crate::{
     protos::SophonPatchProto,
 };
 
+/// Obtained from [`ApiContextWrapper<&PackageInfo>::diffs`]
+///
+/// See also [`ApiContextWrapper<&SophonDiffs>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDiffs {
     pub build_id: String,
@@ -38,6 +41,9 @@ impl<'ctx> ApiContextWrapper<'ctx, &SophonDiffs> {
     }
 }
 
+/// Obtained from [`ApiContextWrapper<&SophonDiffs>::for_component`]
+///
+/// See also [`ApiContextWrapper<&SophonDiff>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDiff {
     pub category_id: String,

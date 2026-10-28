@@ -15,6 +15,7 @@ use crate::{
     utils::version::Version,
 };
 
+/// See also methods on [`ApiContextWrapper<&GameBranches>`] and [`ApiContextWrapper<&PackageInfo>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageInfo {
     pub package_id: String,
@@ -73,6 +74,12 @@ impl PackageInfo {
     }
 }
 
+#[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageCategory {
+    pub category_id: String,
+    pub matching_field: String,
+}
+
 impl<'ctx> ApiContextWrapper<'ctx, &PackageInfo> {
     fn downloads_url(&self) -> String {
         self.value.downloads_url(&self.ctx.edition)
@@ -88,12 +95,6 @@ impl<'ctx> ApiContextWrapper<'ctx, &PackageInfo> {
         diffs(post, url = diffs_url()) -> SophonDiffs,
         diffs_raw(post, url = diffs_url()) -> String
     }
-}
-
-#[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PackageCategory {
-    pub category_id: String,
-    pub matching_field: String,
 }
 
 impl<'ctx, 'b> ApiContextWrapper<'ctx, &'b GameBranches> {

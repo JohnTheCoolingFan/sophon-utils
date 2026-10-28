@@ -4,15 +4,20 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ApiError {
-    #[error("API returned an error: \"{message}\" ({retcode})")]
+    /// Error reported via [`retcode`](crate::api::schemas::ApiResponse) and not an HTTP status code
+    /// (despite success being indicated via the number "200")
+    #[error("API responded with an error: \"{message}\" ({retcode})")]
     ApiError { retcode: i16, message: String },
 
-    #[error("Request error: {0}")]
-    Request(#[source] reqwest::Error),
-
     // reference for the expect message: https://github.com/seanmonstar/reqwest/blob/8e1c8061e5dd936762dcef08a64ef2cff584b295/src/async_impl/response.rs#L272
+    /// A request error where [`source`](std::error::Error::source) is guaranteed to be
+    /// [`serde_json::Error`]
     #[error("Request JSON parsing error: {error} for url {url}", error = self.json_error().expect("Self is RequestJson"), url = self.url().expect("Self is RequestJson"))]
     RequestJson(#[source] reqwest::Error),
+
+    /// Generic request error
+    #[error("Request error: {0}")]
+    Request(#[source] reqwest::Error),
 
     #[error("Error decoding the protobuf payload: {0}")]
     Protobuf(#[from] prost::DecodeError),

@@ -37,6 +37,7 @@ impl ApiContext {
         ApiContextWrapper { ctx: self, value }
     }
 
+    /// GET request to `url`, decode as json via [`ApiResponse`] and handle the retcode
     #[allow(unused)]
     pub(crate) async fn api_get_request<T: DeserializeOwned>(
         &self,
@@ -52,6 +53,7 @@ impl ApiContext {
         response.json::<ApiResponse<T>>().await?.get()
     }
 
+    /// POST request to `url`, decode as json via [`ApiResponse`] and handle the retcode
     #[allow(unused)]
     pub(crate) async fn api_post_request<T: DeserializeOwned>(
         &self,
@@ -67,6 +69,7 @@ impl ApiContext {
         response.json::<ApiResponse<T>>().await?.get()
     }
 
+    /// Same as [`Self::api_get_request`], but skip the parsing and retcode validation
     #[allow(unused)]
     pub(crate) async fn api_get_request_raw(
         &self,
@@ -82,6 +85,7 @@ impl ApiContext {
         Ok(response.text().await?)
     }
 
+    /// Same as [`Self::api_post_request`], but skip the parsing and retcode validation
     #[allow(unused)]
     pub(crate) async fn api_post_request_raw(
         &self,
@@ -161,7 +165,7 @@ impl<'ctx, I: Iterator> Iterator for ApiContextWrapper<'ctx, I> {
 
 // Protobuf helpers
 
-pub async fn get_protobuf_from_url<T>(
+pub(crate) async fn get_protobuf_from_url<T>(
     client: &Client,
     url: impl AsRef<str>,
     compression: bool,
@@ -183,7 +187,7 @@ where
     T::decode(protobuf_bytes.as_slice()).map_err(Into::into)
 }
 
-pub async fn get_protobuf_from_url_raw(
+pub(crate) async fn get_protobuf_from_url_raw(
     client: &Client,
     url: impl AsRef<str>,
     compression: bool,
@@ -201,8 +205,9 @@ pub async fn get_protobuf_from_url_raw(
     Ok(protobuf_bytes)
 }
 
-/// Try to decode protobuf from a binary blob. Tries to decompress the data using zstd, and if
-/// that fails, assumes the data is uncompressed
+/// Try to decode protobuf from a binary blob.
+///
+/// Tries to decompress the data using zstd, and if that fails, assumes the data is uncompressed
 pub fn decode_protobuf<T>(data: &[u8]) -> Result<T, ApiError>
 where
     T: Message,

@@ -10,35 +10,9 @@ use crate::{
     utils::version::Version,
 };
 
-#[derive(Debug)]
-pub struct GameBranchesIter<'a, 'b> {
-    id_or_biz: &'a str,
-    version: Option<&'a str>,
-    iter: std::slice::Iter<'b, GameBranchInfo>,
-}
-
-impl<'a, 'b> Iterator for GameBranchesIter<'a, 'b> {
-    type Item = &'b GameBranchInfo;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.iter.find(|branch| {
-            (branch.game.id == self.id_or_biz || branch.game.biz == self.id_or_biz)
-                && branch
-                    .main
-                    .as_ref()
-                    .or(branch.pre_download.as_ref())
-                    .map(|package_info| {
-                        if let Some(v) = self.version {
-                            package_info.tag == v
-                        } else {
-                            true
-                        }
-                    })
-                    .unwrap_or(false)
-        })
-    }
-}
-
+/// Obtained via [`ApiContext::game_branches`]
+///
+/// See also methods on [`ApiContextWrapper<&GameBranches>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameBranches {
     pub game_branches: Vec<GameBranchInfo>,
@@ -168,4 +142,35 @@ impl GameBranchInfo {
 pub struct Game {
     pub id: String,
     pub biz: String,
+}
+
+#[derive(Debug)]
+/// Iterator for [`branches_iter`](ApiContextWrapper::branches_iter) and
+/// [`GameBranches::get_game_branches_by_id_or_biz`]
+pub struct GameBranchesIter<'a, 'b> {
+    id_or_biz: &'a str,
+    version: Option<&'a str>,
+    iter: std::slice::Iter<'b, GameBranchInfo>,
+}
+
+impl<'a, 'b> Iterator for GameBranchesIter<'a, 'b> {
+    type Item = &'b GameBranchInfo;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.iter.find(|branch| {
+            (branch.game.id == self.id_or_biz || branch.game.biz == self.id_or_biz)
+                && branch
+                    .main
+                    .as_ref()
+                    .or(branch.pre_download.as_ref())
+                    .map(|package_info| {
+                        if let Some(v) = self.version {
+                            package_info.tag == v
+                        } else {
+                            true
+                        }
+                    })
+                    .unwrap_or(false)
+        })
+    }
 }

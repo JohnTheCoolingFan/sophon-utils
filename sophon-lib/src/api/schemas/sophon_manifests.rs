@@ -7,6 +7,9 @@ use crate::{
     protos::SophonManifestProto,
 };
 
+/// Obtained from [`ApiContextWrapper<&PackageInfo>::downloads`]
+///
+/// See also [`ApiContextWrapper<&SophonDownloads>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDownloads {
     pub build_id: String,
@@ -15,8 +18,7 @@ pub struct SophonDownloads {
 }
 
 impl SophonDownloads {
-    /// `matching_field` is usually either `game` or one of the voiceover
-    /// language options
+    /// `matching_field` is usually either `game` or one of the voiceover language options
     pub fn get_manifests_for(&self, matching_field: &str) -> Option<&SophonDownloadInfo> {
         self.manifests
             .iter()
@@ -34,6 +36,9 @@ impl<'ctx> ApiContextWrapper<'ctx, &SophonDownloads> {
     }
 }
 
+/// Obtained from [`ApiContextWrapper<&SophonDownloads>::for_component`]
+///
+/// See also [`ApiContextWrapper<&SophonDownloadInfo>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDownloadInfo {
     pub category_id: String,
