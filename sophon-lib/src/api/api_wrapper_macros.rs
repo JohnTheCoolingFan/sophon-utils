@@ -1,16 +1,16 @@
 macro_rules! api_wrappers_forward {
     ($($methodname:ident(edition): $restype: ty),+) => {
         $(
-            pub fn $methodname(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
-                let res = self.value.$methodname(&self.ctx.client, &self.ctx.edition);
+            pub async fn $methodname(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
+                let res = self.value.$methodname(&self.ctx.client, &self.ctx.edition).await;
                 self.ctx.wrap(res).into()
             }
         )+
     };
     ($($methodname:ident: $restype: ty),+) => {
         $(
-            pub fn $methodname(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
-                let res = self.value.$methodname(&self.ctx.client);
+            pub async fn $methodname(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
+                let res = self.value.$methodname(&self.ctx.client).await;
                 self.ctx.wrap(res).into()
             }
         )+
@@ -21,30 +21,30 @@ pub(crate) use api_wrappers_forward;
 
 macro_rules! api_method {
     ($methname:ident (get, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.api_get_request(url);
+            let res = self.api_get_request(url).await;
             self.wrap(res).into()
         }
     };
     ($methname:ident (get, raw, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.api_get_request_raw(url);
+            let res = self.api_get_request_raw(url).await;
             self.wrap(res).into()
         }
     };
     ($methname:ident (post, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.api_post_request(url);
+            let res = self.api_post_request(url).await;
             self.wrap(res).into()
         }
     };
     ($methname:ident (post, raw, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname<'ctx>(&'ctx self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.api_post_request_raw(url);
+            let res = self.api_post_request_raw(url).await;
             self.wrap(res).into()
         }
     };
@@ -65,30 +65,30 @@ pub(crate) use api_methods;
 
 macro_rules! api_wrapper_method {
     ($methname:ident (get, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.ctx.api_get_request(url);
+            let res = self.ctx.api_get_request(url).await;
             self.ctx.wrap(res).into()
         }
     };
     ($methname:ident (get, raw, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.ctx.api_get_request_raw(url);
+            let res = self.ctx.api_get_request_raw(url).await;
             self.ctx.wrap(res).into()
         }
     };
     ($methname:ident (post, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.ctx.api_post_request(url);
+            let res = self.ctx.api_post_request(url).await;
             self.ctx.wrap(res).into()
         }
     };
     ($methname:ident (post, raw, url = $($url:tt)*) -> $restype:ty) => {
-        pub fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
+        pub async fn $methname(&self) -> crate::api::ApiResult<'ctx, $restype> {
             let url = self.$($url)*;
-            let res = self.ctx.api_post_request_raw(url);
+            let res = self.ctx.api_post_request_raw(url).await;
             self.ctx.wrap(res).into()
         }
     };

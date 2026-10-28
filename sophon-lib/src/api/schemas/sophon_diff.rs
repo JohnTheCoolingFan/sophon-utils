@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use reqwest::blocking::Client;
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
 use super::sophon_manifests::{DownloadInfo, Manifest, ManifestStats};
@@ -56,21 +56,23 @@ impl SophonDiff {
     }
 
     /// Recommended to use [`ApiContextWrapper::patch_manifest`] instead
-    pub fn patch_manifest(&self, client: &Client) -> Result<SophonPatchProto, SophonError> {
+    pub async fn patch_manifest(&self, client: &Client) -> Result<SophonPatchProto, SophonError> {
         crate::api::get_protobuf_from_url(
             client,
             self.manifest_url(),
             self.manifest_download.compression == 1,
         )
+        .await
     }
 
     /// Recommended to use [`ApiContextWrapper::patch_manifest_raw`] instead
-    pub fn patch_manifest_raw(&self, client: &Client) -> Result<Bytes, SophonError> {
+    pub async fn patch_manifest_raw(&self, client: &Client) -> Result<Bytes, SophonError> {
         crate::api::get_protobuf_from_url_raw(
             client,
             self.manifest_url(),
             self.manifest_download.compression == 1,
         )
+        .await
     }
 }
 

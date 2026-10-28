@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use bytes::Bytes;
 use prost::Message;
-use reqwest::blocking::Client;
+use reqwest::Client;
 use serde::de::DeserializeOwned;
 
 use crate::{GameEdition, SophonError, api::schemas::ApiResponse};
@@ -36,37 +36,63 @@ impl ApiContext {
     }
 
     #[allow(unused)]
-    pub(crate) fn api_get_request<T: DeserializeOwned>(
+    pub(crate) async fn api_get_request<T: DeserializeOwned>(
         &self,
         url: impl AsRef<str>,
     ) -> Result<T, SophonError> {
-        let response = self.client.get(url.as_ref()).send()?.error_for_status()?;
+        let response = self
+            .client
+            .get(url.as_ref())
+            .send()
+            .await?
+            .error_for_status()?;
 
-        Ok(response.json::<ApiResponse<T>>()?.data)
+        Ok(response.json::<ApiResponse<T>>().await?.data)
     }
 
     #[allow(unused)]
-    pub(crate) fn api_post_request<T: DeserializeOwned>(
+    pub(crate) async fn api_post_request<T: DeserializeOwned>(
         &self,
         url: impl AsRef<str>,
     ) -> Result<T, SophonError> {
-        let response = self.client.post(url.as_ref()).send()?.error_for_status()?;
+        let response = self
+            .client
+            .post(url.as_ref())
+            .send()
+            .await?
+            .error_for_status()?;
 
-        Ok(response.json::<ApiResponse<T>>()?.data)
+        Ok(response.json::<ApiResponse<T>>().await?.data)
     }
 
     #[allow(unused)]
-    pub(crate) fn api_get_request_raw(&self, url: impl AsRef<str>) -> Result<String, SophonError> {
-        let response = self.client.get(url.as_ref()).send()?.error_for_status()?;
+    pub(crate) async fn api_get_request_raw(
+        &self,
+        url: impl AsRef<str>,
+    ) -> Result<String, SophonError> {
+        let response = self
+            .client
+            .get(url.as_ref())
+            .send()
+            .await?
+            .error_for_status()?;
 
-        Ok(response.text()?)
+        Ok(response.text().await?)
     }
 
     #[allow(unused)]
-    pub(crate) fn api_post_request_raw(&self, url: impl AsRef<str>) -> Result<String, SophonError> {
-        let response = self.client.post(url.as_ref()).send()?.error_for_status()?;
+    pub(crate) async fn api_post_request_raw(
+        &self,
+        url: impl AsRef<str>,
+    ) -> Result<String, SophonError> {
+        let response = self
+            .client
+            .post(url.as_ref())
+            .send()
+            .await?
+            .error_for_status()?;
 
-        Ok(response.text()?)
+        Ok(response.text().await?)
     }
 }
 
@@ -75,6 +101,16 @@ impl<'ctx, T> ApiContextWrapper<'ctx, T> {
         ApiContextWrapper {
             ctx: self.ctx,
             value: f(self.value),
+        }
+    }
+
+    pub async fn map_async<Fut: Future, F: FnOnce(T) -> Fut>(
+        self,
+        f: F,
+    ) -> ApiContextWrapper<'ctx, Fut::Output> {
+        ApiContextWrapper {
+            ctx: self.ctx,
+            value: f(self.value).await,
         }
     }
 
@@ -123,7 +159,7 @@ impl<'ctx, I: Iterator> Iterator for ApiContextWrapper<'ctx, I> {
 
 // Protobuf helpers
 
-pub fn get_protobuf_from_url<T>(
+pub async fn get_protobuf_from_url<T>(
     client: &Client,
     url: impl AsRef<str>,
     compression: bool,
@@ -132,9 +168,9 @@ where
     T: Message,
     T: Default,
 {
-    let response = client.get(url.as_ref()).send()?.error_for_status()?;
+    let response = client.get(url.as_ref()).send().await?.error_for_status()?;
 
-    let compressed_manifest = response.bytes()?;
+    let compressed_manifest = response.bytes().await?;
 
     let protobuf_bytes = if compression {
         zstd::decode_all(&*compressed_manifest).unwrap()
@@ -147,14 +183,14 @@ where
     Ok(parsed_manifest)
 }
 
-pub fn get_protobuf_from_url_raw(
+pub async fn get_protobuf_from_url_raw(
     client: &Client,
     url: impl AsRef<str>,
     compression: bool,
 ) -> Result<Bytes, SophonError> {
-    let response = client.get(url.as_ref()).send()?.error_for_status()?;
+    let response = client.get(url.as_ref()).send().await?.error_for_status()?;
 
-    let compressed_manifest = response.bytes()?;
+    let compressed_manifest = response.bytes().await?;
 
     let protobuf_bytes = if compression {
         zstd::decode_all(&*compressed_manifest).unwrap().into()
