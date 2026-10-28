@@ -1,27 +1,27 @@
 use std::{
-    fs::File,
-    io::{BufReader, Read, Seek, SeekFrom},
-    num::NonZeroUsize,
-    os::unix::fs::PermissionsExt,
-    path::Path,
+    convert::Infallible, num::NonZeroUsize, os::unix::fs::PermissionsExt, path::Path,
     time::Duration,
 };
 
-use base16ct::HexDisplay;
-use digest_io::IoWrapper;
 pub use error::SophonError;
+use futures::{FutureExt, Sink, SinkExt};
 pub use game_edition::GameEdition;
-use md5::{Digest, Md5};
 pub use reqwest;
-use reqwest::blocking::{Client, ClientBuilder};
+use reqwest::{Client, ClientBuilder};
+
+use crate::utils::hashing::{check_file, file_md5_hash_str};
 
 pub mod api;
 pub mod error;
 pub mod game_edition;
+#[cfg(feature = "legacy")]
 pub mod installer;
 pub mod protos;
+#[cfg(feature = "legacy")]
 pub mod updater;
 pub mod utils;
+
+pub mod downloader;
 
 const DEFAULT_CHUNK_RETRIES: u8 = 4;
 
@@ -67,60 +67,6 @@ fn finalize_file(file: &Path, target: &Path, size: u64, hash: &str) -> Result<()
     }
 }
 
-fn ensure_parent(path: impl AsRef<Path>) -> std::io::Result<()> {
-    #[allow(clippy::collapsible_if, reason = "only collapsible in Rust >= 1.88.0")]
-    if let Some(parent) = path.as_ref().parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-
-    Ok(())
-}
-
-fn md5_hash_str(data: &[u8]) -> String {
-    let digest = Md5::digest(data);
-    format!("{:x}", HexDisplay(&digest))
-}
-
-#[allow(dead_code)]
-fn bytes_check_md5(data: &[u8], expected_hash: &str) -> bool {
-    let computed_hash = md5_hash_str(data);
-
-    expected_hash == computed_hash
-}
-
-// MD5 hash calculation without reading the whole file contents into RAM
-pub fn file_md5_hash_str(file_path: impl AsRef<Path>) -> std::io::Result<String> {
-    let mut file = BufReader::new(File::open(&file_path)?);
-    let mut md5 = IoWrapper(Md5::new());
-
-    std::io::copy(&mut file, &mut md5)?;
-
-    let hash = md5.0.finalize();
-    Ok(format!("{:x}", HexDisplay(&hash)))
-}
-
-pub fn check_file(
-    file_path: impl AsRef<Path>,
-    expected_size: u64,
-    expected_md5: &str,
-) -> std::io::Result<bool> {
-    let Ok(fs_metadata) = std::fs::metadata(&file_path) else {
-        return Ok(false);
-    };
-
-    let file_size = fs_metadata.len();
-
-    if file_size != expected_size {
-        return Ok(false);
-    }
-
-    let file_md5 = file_md5_hash_str(&file_path)?;
-
-    Ok(file_md5 == expected_md5)
-}
-
 fn add_user_write_permission_to_file(path: impl AsRef<Path>) -> std::io::Result<()> {
     if !path.as_ref().exists() {
         return Ok(());
@@ -140,16 +86,15 @@ fn add_user_write_permission_to_file(path: impl AsRef<Path>) -> std::io::Result<
     Ok(())
 }
 
-fn file_region_hash_md5(file: &mut File, offset: u64, length: u64) -> std::io::Result<String> {
-    file.seek(SeekFrom::Start(offset))?;
+fn ensure_parent(path: impl AsRef<Path>) -> std::io::Result<()> {
+    #[allow(clippy::collapsible_if, reason = "only collapsible in Rust >= 1.88.0")]
+    if let Some(parent) = path.as_ref().parent() {
+        if !parent.exists() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
 
-    let mut region_reader = BufReader::new(file.take(length));
-    let mut hasher = IoWrapper(Md5::new());
-
-    std::io::copy(&mut region_reader, &mut hasher)?;
-
-    let digest = hasher.0.finalize();
-    Ok(format!("{:x}", HexDisplay(&digest)))
+    Ok(())
 }
 
 /// Divides thread count for the two pools. Element 0 is for downloading, element 1 is for

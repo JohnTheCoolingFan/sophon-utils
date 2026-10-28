@@ -1,6 +1,5 @@
-use std::str::FromStr;
-
 use serde::{Deserialize, Serialize};
+use serde_with::{DisplayFromStr, serde_as};
 
 use crate::{
     GameEdition,
@@ -16,12 +15,14 @@ use crate::{
 };
 
 /// See also methods on [`ApiContextWrapper<&GameBranches>`] and [`ApiContextWrapper<&PackageInfo>`]
+#[serde_as]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageInfo {
     pub package_id: String,
     pub branch: String,
     pub password: String,
-    pub tag: String,
+    #[serde_as(as = "DisplayFromStr")]
+    pub tag: Version,
     pub diff_tags: Vec<String>,
     pub categories: Vec<PackageCategory>,
 }
@@ -47,10 +48,6 @@ impl<'a, 'b> Iterator for PackageIter<'a, 'b> {
 }
 
 impl PackageInfo {
-    pub fn version(&self) -> Option<Version> {
-        Version::from_str(&self.tag).ok()
-    }
-
     fn downloads_url(&self, edition: &GameEdition) -> String {
         format!(
             "{}/downloader/sophon_chunk/api/getBuild?branch={}&password={}&package_id={}&tag={}",
@@ -139,5 +136,43 @@ impl<'ctx, 'b> ApiContextWrapper<'ctx, &'b GameBranches> {
         preload: bool,
     ) -> ApiContextWrapper<'ctx, PackageIter<'a, 'b>> {
         self.map(|branches| branches.get_packages_by_id_or_biz(id_or_biz, version, preload))
+    }
+}
+
+impl<'ctx, 'b> ApiContextWrapper<'ctx, GameBranches> {
+    pub fn package_latest(
+        &'b self,
+        id_or_biz: &str,
+        preload: bool,
+    ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
+        self.as_ref().package_latest(id_or_biz, preload)
+    }
+
+    pub fn package_version(
+        &'b self,
+        id_or_biz: &str,
+        version: &str,
+        preload: bool,
+    ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
+        self.as_ref().package_version(id_or_biz, version, preload)
+    }
+
+    pub fn package_latest_or_version(
+        &'b self,
+        id_or_biz: &str,
+        version: Option<&str>,
+        preload: bool,
+    ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
+        self.as_ref()
+            .package_latest_or_version(id_or_biz, version, preload)
+    }
+
+    pub fn packages_iter<'a>(
+        &'b self,
+        id_or_biz: &'a str,
+        version: Option<&'a str>,
+        preload: bool,
+    ) -> ApiContextWrapper<'ctx, PackageIter<'a, 'b>> {
+        self.as_ref().packages_iter(id_or_biz, version, preload)
     }
 }

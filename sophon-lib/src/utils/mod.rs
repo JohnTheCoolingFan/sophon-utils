@@ -1,6 +1,9 @@
+pub mod attempts;
 pub(crate) mod file_check_cache;
+pub mod hashing;
 pub(crate) mod hdiff_newfile;
 #[cfg(feature = "vendored-hpatchz")]
+#[cfg(feature = "legacy")]
 pub mod hpatchz;
 #[cfg(feature = "paimon")]
 pub mod paimon;

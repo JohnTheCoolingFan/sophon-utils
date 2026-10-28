@@ -1,19 +1,23 @@
 use bytes::Bytes;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use serde_with::{DisplayFromStr, serde_as};
 
 use crate::{
     api::{ApiContextWrapper, ApiError},
     protos::SophonManifestProto,
+    utils::version::Version,
 };
 
 /// Obtained from [`ApiContextWrapper<&PackageInfo>::downloads`]
 ///
 /// See also [`ApiContextWrapper<&SophonDownloads>`]
+#[serde_as]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDownloads {
     pub build_id: String,
-    pub tag: String,
+    #[serde_as(as = "DisplayFromStr")]
+    pub tag: Version,
     pub manifests: Vec<SophonDownloadInfo>,
 }
 
@@ -79,12 +83,15 @@ impl<'ctx> ApiContextWrapper<'ctx, &SophonDownloadInfo> {
     }
 }
 
+#[serde_as]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     pub id: String,
     pub checksum: String,
-    pub compressed_size: String,
-    pub uncompressed_size: String,
+    #[serde_as(as = "DisplayFromStr")]
+    pub compressed_size: u64,
+    #[serde_as(as = "DisplayFromStr")]
+    pub uncompressed_size: u64,
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,10 +109,15 @@ impl DownloadInfo {
     }
 }
 
+#[serde_as]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManifestStats {
-    pub compressed_size: String,
-    pub uncompressed_size: String,
-    pub file_count: String,
-    pub chunk_count: String,
+    #[serde_as(as = "DisplayFromStr")]
+    pub compressed_size: u64,
+    #[serde_as(as = "DisplayFromStr")]
+    pub uncompressed_size: u64,
+    #[serde_as(as = "DisplayFromStr")]
+    pub file_count: u64,
+    #[serde_as(as = "DisplayFromStr")]
+    pub chunk_count: u64,
 }

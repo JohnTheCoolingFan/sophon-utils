@@ -11,16 +11,22 @@ vendored-hpatchz = []
 paimon = ["dep:paimon"]
 extra-logs = []
 
+# does nothing and exists purely to turn off the old impls
+legacy = []
+
 [dependencies]
-reqwest = { version = "0.13", features = ["blocking", "h2", "http2", "json", "socks", "gzip"], default-features = false }
+reqwest = { version = "0.13", features = ["blocking", "h2", "http2", "json", "socks", "gzip", "stream", "default-tls"], default-features = false }
 
 tokio = { version = "1.54.1", features = ["fs", "io-util", "sync"] }
+tokio-util = { version = "0.7.20", features = ["compat"] }
 futures = { version = "0.3.34", features = ["cfg-target-has-atomic"] }
 
 crossbeam-channel = "0.5.15"
 interprocess = "2.4.0"
 
 serde = { version = "1.0.219", features = ["derive"] }
+serde_with = "3.24.0"
+serde_json = "1.0.154"
 prost = "0.14.3"
 
 tracing = "0.1.41"
@@ -32,6 +38,7 @@ fs2 = "0.4.3"
 fs_extra = "1.3.0"
 
 zstd = { version = "0.14" }
+async-compression = { version = "0.4.51", default-features = false, features = ["zstd", "futures-io"] }
 
 md-5 = "0.11.0"
 digest-io = "0.1.0"

@@ -3,21 +3,25 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use serde_with::{DisplayFromStr, serde_as};
 
 use super::sophon_manifests::{DownloadInfo, Manifest, ManifestStats};
 use crate::{
     api::{ApiContextWrapper, ApiError},
     protos::SophonPatchProto,
+    utils::version::Version,
 };
 
 /// Obtained from [`ApiContextWrapper<&PackageInfo>::diffs`]
 ///
 /// See also [`ApiContextWrapper<&SophonDiffs>`]
+#[serde_as]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDiffs {
     pub build_id: String,
     pub patch_id: String,
-    pub tag: String,
+    #[serde_as(as = "DisplayFromStr")]
+    pub tag: Version,
     pub manifests: Vec<SophonDiff>,
 }
 
@@ -44,6 +48,7 @@ impl<'ctx> ApiContextWrapper<'ctx, &SophonDiffs> {
 /// Obtained from [`ApiContextWrapper<&SophonDiffs>::for_component`]
 ///
 /// See also [`ApiContextWrapper<&SophonDiff>`]
+#[serde_as]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SophonDiff {
     pub category_id: String,
@@ -52,7 +57,8 @@ pub struct SophonDiff {
     pub manifest: Manifest,
     pub diff_download: DownloadInfo,
     pub manifest_download: DownloadInfo,
-    pub stats: BTreeMap<String, ManifestStats>,
+    #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
+    pub stats: BTreeMap<Version, ManifestStats>,
 }
 
 impl SophonDiff {

@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::check_file;
+use super::hashing::check_file;
 
 #[derive(Debug)]
 pub(crate) struct FileCheckCache {
