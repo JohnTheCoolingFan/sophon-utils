@@ -8,7 +8,7 @@ use clap::{Args, ValueEnum};
 use serde::Serialize;
 use sophon_lib::{
     GameEdition, SophonError,
-    api::{ApiContext, ApiContextWrapper, schemas::game_scan_info::ScanInfo},
+    api::{ApiContext, ApiContextWrapper, ApiError, schemas::game_scan_info::ScanInfo},
     protos::{SophonManifestProto, SophonPatchProto},
 };
 
@@ -123,34 +123,40 @@ pub fn decide_format(user_selection: Option<DumpFormat>) -> DumpFormat {
 }
 
 impl DumpTarget {
-    pub fn dump_api_data(
+    pub async fn dump_api_data(
         self,
         edition: GameEdition,
         format: DumpFormat,
         verbosity: u8,
     ) -> Result<(), String> {
-        let client = sophon_lib::reqwest::blocking::Client::new();
+        let client = sophon_lib::reqwest::Client::new();
         let api = ApiContext { client, edition };
         match self {
-            DumpTarget::GameScanInfo(args) => args.dump_game_scan_info(api, format, verbosity),
-            DumpTarget::GameConfigs(args) => args.dump_game_launch_configs(api, format, verbosity),
-
-            DumpTarget::GameBranches(args) => args.dump_game_branches(api, format, verbosity),
-            DumpTarget::PackageInfo(args) => args.dump_package_info(api, format, verbosity),
-
-            DumpTarget::DownloadInfo(args) => args.dump_download_info(api, format, verbosity),
-            DumpTarget::DownloadManifest(args) => {
-                args.dump_download_manifest(api, format, verbosity)
+            DumpTarget::GameScanInfo(args) => {
+                args.dump_game_scan_info(api, format, verbosity).await
+            }
+            DumpTarget::GameConfigs(args) => {
+                args.dump_game_launch_configs(api, format, verbosity).await
             }
 
-            DumpTarget::PatchInfo(args) => args.dump_patch_info(api, format, verbosity),
-            DumpTarget::PatchManifest(args) => args.dump_patch_manifest(api, format, verbosity),
+            DumpTarget::GameBranches(args) => args.dump_game_branches(api, format, verbosity).await,
+            DumpTarget::PackageInfo(args) => args.dump_package_info(api, format, verbosity).await,
+
+            DumpTarget::DownloadInfo(args) => args.dump_download_info(api, format, verbosity).await,
+            DumpTarget::DownloadManifest(args) => {
+                args.dump_download_manifest(api, format, verbosity).await
+            }
+
+            DumpTarget::PatchInfo(args) => args.dump_patch_info(api, format, verbosity).await,
+            DumpTarget::PatchManifest(args) => {
+                args.dump_patch_manifest(api, format, verbosity).await
+            }
         }
     }
 }
 
 impl MultipleVersionFilter {
-    fn dump_game_scan_info(
+    async fn dump_game_scan_info(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -164,12 +170,15 @@ impl MultipleVersionFilter {
         if matches!(format, DumpFormat::Raw) {
             println!(
                 "{}",
-                api.game_scan_raw().map_err(DumpError::game_scan)?.value
+                api.game_scan_raw()
+                    .await
+                    .map_err(DumpError::game_scan)?
+                    .value
             );
             return Ok(());
         }
 
-        let game_scan_info = api.game_scan().map_err(DumpError::game_scan)?;
+        let game_scan_info = api.game_scan().await.map_err(DumpError::game_scan)?;
 
         let Some(game_id) = game else {
             dump_value_formatted(&game_scan_info.value, format, verbosity)?;
@@ -222,7 +231,7 @@ impl MultipleVersionFilter {
         }
     }
 
-    fn dump_game_branches(
+    async fn dump_game_branches(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -237,13 +246,17 @@ impl MultipleVersionFilter {
             println!(
                 "{}",
                 api.game_branches_raw()
+                    .await
                     .map_err(DumpError::game_branches)?
                     .value
             );
             return Ok(());
         }
 
-        let game_branches = api.game_branches().map_err(DumpError::game_branches)?;
+        let game_branches = api
+            .game_branches()
+            .await
+            .map_err(DumpError::game_branches)?;
 
         let Some(game_id_or_biz) = game else {
             dump_value_formatted(&game_branches.value, format, verbosity)?;
@@ -251,14 +264,13 @@ impl MultipleVersionFilter {
         };
 
         if latest {
-            if let Some(latest_branch) = game_branches.as_ref().branch_latest(&game_id_or_biz) {
+            if let Some(latest_branch) = game_branches.branch_latest(&game_id_or_biz) {
                 dump_value_formatted(latest_branch.value, format, verbosity)?;
                 return Ok(());
             }
         } else {
-            let mut filtered_branches = game_branches
-                .as_ref()
-                .branches_iter(&game_id_or_biz, version.as_deref());
+            let mut filtered_branches =
+                game_branches.branches_iter(&game_id_or_biz, version.as_deref());
             if let Some(ApiContextWrapper {
                 value: first_item, ..
             }) = filtered_branches.next()
@@ -277,7 +289,7 @@ impl MultipleVersionFilter {
         Err("Unable to find game branches with specified query".to_string())
     }
 
-    fn dump_game_launch_configs(
+    async fn dump_game_launch_configs(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -288,13 +300,18 @@ impl MultipleVersionFilter {
             println!(
                 "{}",
                 api.game_configs_raw()
+                    .await
                     .map_err(DumpError::game_configs)?
                     .value
             );
             return Ok(());
         }
 
-        let mut game_configs = api.game_configs().map_err(DumpError::game_configs)?.value;
+        let mut game_configs = api
+            .game_configs()
+            .await
+            .map_err(DumpError::game_configs)?
+            .value;
 
         if let Some(game_id_or_biz) = game {
             game_configs.launch_configs.retain(|launch_config| {
@@ -312,7 +329,7 @@ impl MultipleVersionFilter {
 }
 
 impl SingleVersionFilter {
-    fn dump_package_info(
+    async fn dump_package_info(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -328,18 +345,19 @@ impl SingleVersionFilter {
                 "Unable to filter and extract package information with raw formatting".to_string(),
             );
         }
-        let game_branches = api.game_branches().map_err(DumpError::game_branches)?;
+        let game_branches = api
+            .game_branches()
+            .await
+            .map_err(DumpError::game_branches)?;
 
         if version.is_none() {
-            if let Some(latest_branch) = game_branches.as_ref().package_latest(&game, preload) {
+            if let Some(latest_branch) = game_branches.package_latest(&game, preload) {
                 dump_value_formatted(latest_branch.value, format, verbosity)?;
                 return Ok(());
             }
         } else {
             let mut filtered_branches =
-                game_branches
-                    .as_ref()
-                    .packages_iter(&game, version.as_deref(), preload);
+                game_branches.packages_iter(&game, version.as_deref(), preload);
             if let Some(ApiContextWrapper {
                 value: first_item, ..
             }) = filtered_branches.next()
@@ -360,7 +378,7 @@ impl SingleVersionFilter {
 }
 
 impl MultipleMatchingFieldFilter {
-    fn dump_download_info(
+    async fn dump_download_info(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -375,12 +393,12 @@ impl MultipleMatchingFieldFilter {
                 },
             matching_field,
         } = self;
-        let game_branches = api.game_branches().map_err(DumpError::game_branches)?;
+        let game_branches = api
+            .game_branches()
+            .await
+            .map_err(DumpError::game_branches)?;
 
-        let package =
-            game_branches
-                .as_ref()
-                .package_latest_or_version(&game, version.as_deref(), preload);
+        let package = game_branches.package_latest_or_version(&game, version.as_deref(), preload);
 
         let Some(package) = package else {
             return Err("Unable to find package with specified query".to_string());
@@ -391,11 +409,15 @@ impl MultipleMatchingFieldFilter {
                 "{}",
                 package
                     .downloads_raw()
+                    .await
                     .map_err(DumpError::sophon_download)?
                     .value
             );
         } else {
-            let mut downloads_info = package.downloads().map_err(DumpError::sophon_download)?;
+            let mut downloads_info = package
+                .downloads()
+                .await
+                .map_err(DumpError::sophon_download)?;
 
             if !matching_field.is_empty() {
                 downloads_info
@@ -410,7 +432,7 @@ impl MultipleMatchingFieldFilter {
         Ok(())
     }
 
-    fn dump_patch_info(
+    async fn dump_patch_info(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -425,12 +447,12 @@ impl MultipleMatchingFieldFilter {
                 },
             matching_field,
         } = self;
-        let game_branches = api.game_branches().map_err(DumpError::game_branches)?;
+        let game_branches = api
+            .game_branches()
+            .await
+            .map_err(DumpError::game_branches)?;
 
-        let package =
-            game_branches
-                .as_ref()
-                .package_latest_or_version(&game, version.as_deref(), preload);
+        let package = game_branches.package_latest_or_version(&game, version.as_deref(), preload);
 
         let Some(package) = package else {
             return Err("Unable to find package with specified query".to_string());
@@ -439,10 +461,14 @@ impl MultipleMatchingFieldFilter {
         if matches!(format, DumpFormat::Raw) {
             println!(
                 "{}",
-                package.diffs_raw().map_err(DumpError::sophon_diffs)?.value
+                package
+                    .diffs_raw()
+                    .await
+                    .map_err(DumpError::sophon_diffs)?
+                    .value
             );
         } else {
-            let mut diffs = package.diffs().map_err(DumpError::sophon_diffs)?;
+            let mut diffs = package.diffs().await.map_err(DumpError::sophon_diffs)?;
 
             if !matching_field.is_empty() {
                 diffs
@@ -459,7 +485,7 @@ impl MultipleMatchingFieldFilter {
 }
 
 impl SingleMatchingFieldFilter {
-    fn dump_download_manifest(
+    async fn dump_download_manifest(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -498,17 +524,21 @@ impl SingleMatchingFieldFilter {
             return Ok(());
         }
 
-        let game_branches = api.game_branches().map_err(DumpError::game_branches)?;
+        let game_branches = api
+            .game_branches()
+            .await
+            .map_err(DumpError::game_branches)?;
 
         let Some(package) =
-            game_branches
-                .as_ref()
-                .package_latest_or_version(&game, version.as_deref(), preload)
+            game_branches.package_latest_or_version(&game, version.as_deref(), preload)
         else {
             return Err("Unable to find package with specified query".to_string());
         };
 
-        let downloads = package.downloads().map_err(DumpError::sophon_download)?;
+        let downloads = package
+            .downloads()
+            .await
+            .map_err(DumpError::sophon_download)?;
         let Some::<ApiContextWrapper<_>>(download_info) = downloads
             .as_ref()
             .map(|downloads| {
@@ -527,6 +557,7 @@ impl SingleMatchingFieldFilter {
         if matches!(format, DumpFormat::Raw) {
             let data = download_info
                 .download_manifest_raw()
+                .await
                 .map_err(|e| format!("Failed to get download manifest: {e:?}"))?
                 .value;
             let mut output = stdout();
@@ -534,6 +565,7 @@ impl SingleMatchingFieldFilter {
         } else {
             let download_manifest = download_info
                 .download_manifest()
+                .await
                 .map_err(DumpError::download_manifest)?
                 .value;
             dump_value_formatted(&download_manifest, format, verbosity)?;
@@ -542,7 +574,7 @@ impl SingleMatchingFieldFilter {
         Ok(())
     }
 
-    fn dump_patch_manifest(
+    async fn dump_patch_manifest(
         self,
         api: ApiContext,
         format: DumpFormat,
@@ -579,17 +611,18 @@ impl SingleMatchingFieldFilter {
             return Ok(());
         }
 
-        let game_branches = api.game_branches().map_err(DumpError::game_branches)?;
+        let game_branches = api
+            .game_branches()
+            .await
+            .map_err(DumpError::game_branches)?;
 
         let Some(package) =
-            game_branches
-                .as_ref()
-                .package_latest_or_version(&game, version.as_deref(), preload)
+            game_branches.package_latest_or_version(&game, version.as_deref(), preload)
         else {
             return Err("Unable to find package with specified query".to_string());
         };
 
-        let diffs = package.diffs().map_err(DumpError::sophon_diffs)?;
+        let diffs = package.diffs().await.map_err(DumpError::sophon_diffs)?;
         let Some::<ApiContextWrapper<_>>(diff_info) = diffs
             .as_ref()
             .map(|diffs| {
@@ -608,6 +641,7 @@ impl SingleMatchingFieldFilter {
         if matches!(format, DumpFormat::Raw) {
             let data = diff_info
                 .patch_manifest_raw()
+                .await
                 .map_err(DumpError::patch_manifest)?
                 .value;
             let mut output = stdout();
@@ -615,6 +649,7 @@ impl SingleMatchingFieldFilter {
         } else {
             let patch_manifest = diff_info
                 .patch_manifest()
+                .await
                 .map_err(DumpError::patch_manifest)?
                 .value;
             dump_value_formatted(&patch_manifest, format, verbosity)?;
@@ -691,10 +726,10 @@ impl DumpError {
 macro_rules! dump_error_constructors {
     ($($varname:ident => $methname:ident),*) => {
         impl DumpError {$(
-            fn $methname (e: SophonError) -> Self {
+            fn $methname (e: ApiError) -> Self {
                 Self {
                     kind: DumpErrorKind::$varname,
-                    reason: format!("{e:?}")
+                    reason: format!("{e}")
                 }
             }
         )*}

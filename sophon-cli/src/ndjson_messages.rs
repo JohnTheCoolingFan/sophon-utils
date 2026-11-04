@@ -5,10 +5,11 @@ pub enum NdJsonMessage<'a> {
     Message(&'a str),
     Failure(&'a str),
     DownloadInfo(&'a sophon_lib::api::schemas::sophon_manifests::SophonDownloads),
-    Download(sophon_lib::installer::Update),
+    Download(sophon_lib::downloader::Message),
     RepairInfo(&'a sophon_lib::api::schemas::sophon_manifests::SophonDownloads),
-    Repair(sophon_lib::installer::Update),
+    Repair(sophon_lib::downloader::Message),
     UpdateInfo(&'a sophon_lib::api::schemas::sophon_diff::SophonDiffs),
+    #[cfg(feature = "legacy")]
     Update(sophon_lib::updater::Update),
 }
 
@@ -28,14 +29,15 @@ impl<'a> NdJsonMessage<'a> {
         )
     }
 
-    pub fn dlmsg(msg: sophon_lib::installer::Update) -> Self {
+    pub fn dlmsg(msg: sophon_lib::downloader::Message) -> Self {
         Self::Download(msg)
     }
 
-    pub fn repmsg(msg: sophon_lib::installer::Update) -> Self {
+    pub fn repmsg(msg: sophon_lib::downloader::Message) -> Self {
         Self::Repair(msg)
     }
 
+    #[cfg(feature = "legacy")]
     pub fn updmsg(msg: sophon_lib::updater::Update) -> Self {
         Self::Update(msg)
     }

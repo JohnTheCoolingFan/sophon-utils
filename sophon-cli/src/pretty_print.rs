@@ -122,13 +122,10 @@ impl PrettyPrint for Manifest {
     fn pretty_print(&self, _verbosity: u8) {
         println!("  ID: {}", self.id);
         println!("  Checksum: {}", self.checksum);
-        println!(
-            "  Compressed size: {}",
-            prettify_bytes_str(&self.compressed_size)
-        );
+        println!("  Compressed size: {}", HumanBytes(self.compressed_size));
         println!(
             "  Uncompressed size: {}",
-            prettify_bytes_str(&self.uncompressed_size)
+            HumanBytes(self.uncompressed_size)
         );
     }
 }
@@ -156,13 +153,10 @@ impl PrettyPrint for ManifestStats {
     fn pretty_print(&self, _verbosity: u8) {
         println!("  File count: {}", self.file_count);
         println!("  Chunk count: {}", self.chunk_count);
-        println!(
-            "  Compressed_size: {}",
-            prettify_bytes_str(&self.compressed_size)
-        );
+        println!("  Compressed_size: {}", HumanBytes(self.compressed_size));
         println!(
             "  Uncompressed size: {}",
-            prettify_bytes_str(&self.uncompressed_size)
+            HumanBytes(self.uncompressed_size)
         );
     }
 }

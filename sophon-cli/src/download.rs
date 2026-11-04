@@ -34,26 +34,24 @@ pub struct DownloadArgs {
 }
 
 impl DownloadArgs {
-    pub fn download(
+    pub async fn download(
         self,
         edition: GameEdition,
         temp_dir: PathBuf,
         threads: usize,
     ) -> Result<(), String> {
+        tokio::fs::create_dir_all(&self.game.game_dir)
+            .await
+            .unwrap();
         let components = self
             .game
             .component
             .unwrap_or_else(|| vec!["game".to_owned()]);
         let match_extra_components = components.iter().any(|c| c == "extra-components");
         // doing this conversion because the blocking client doesn't have these options
-        let client = reqwest::blocking::ClientBuilder::from(
-            reqwest::ClientBuilder::new()
-                .http2_adaptive_window(true)
-                .http2_keep_alive_while_idle(true)
-                .timeout(Duration::from_secs(30)),
-        )
-        .build()
-        .expect("Client config should be valid");
+        let client = sophon_lib::client_builder()
+            .build()
+            .expect("Client config should be valid");
 
         let api = ApiContext { client, edition };
 
@@ -71,7 +69,10 @@ impl DownloadArgs {
             api.wrap(adhoc_package_info)
         } else {
             output.print_msg("Fetching download information...");
-            let branches = api.game_branches().expect("Failed to get game branches");
+            let branches = api
+                .game_branches()
+                .await
+                .expect("Failed to get game branches");
             branches
                 .as_ref()
                 .package_latest_or_version(&self.game.game, self.version.as_deref(), self.preload)
@@ -82,6 +83,7 @@ impl DownloadArgs {
         let mut downloads_info = package_info
             .as_ref()
             .downloads()
+            .await
             .expect("Failed to get download info");
 
         downloads_info.value.manifests.retain(|download_info| {
@@ -95,31 +97,37 @@ impl DownloadArgs {
         output.dl_info(&downloads_info.value)?;
 
         for download_info in downloads_info.map(|downloads| downloads.manifests.into_iter()) {
-            let total_download = download_info
-                .value
-                .stats
-                .compressed_size
-                .parse::<u64>()
-                .expect("API should have valid integer");
+            let total_download = download_info.value.stats.compressed_size;
 
             let matching_field = download_info.value.matching_field.clone();
 
             let updater = output
                 .clone()
-                .updater_download(&matching_field, total_download);
+                .updater_download(matching_field, total_download);
 
-            let mut downloader =
-                sophon_lib::installer::SophonInstaller::new(download_info.as_ref(), &temp_dir)
-                    .expect("Failed to construct downloader")
-                    .with_free_space_check(!self.extra.skip_free_space_check);
-            downloader.inplace = self.inplace;
-            downloader.chunks_in_mem = self.extra.chunk_buffer_memory;
-            downloader.chunks_queue_data_limit = self.extra.memory_buffer_limit;
+            let manifest = download_info
+                .as_ref()
+                .download_manifest()
+                .await
+                .expect("manifest download failed")
+                .value;
+
+            let downloader = sophon_lib::downloader::SophonDownloader {
+                api: api.clone(),
+                download_info: download_info.value.clone(),
+                manifest,
+                target_dir: self.game.game_dir.clone(),
+                concurrent_download_streams: self.extra.streams,
+                concurrent_files: self.extra.files,
+                chunk_retries: 5,
+                file_retries: 2,
+            };
 
             let res = if !self.extra.preload_pretend {
-                downloader.install(&self.game.game_dir, threads, Box::new(updater))
+                downloader.download(Box::new(updater)).await
             } else {
-                downloader.pre_download(threads, Box::new(updater))
+                todo!()
+                //downloader.pre_download(threads, Box::new(updater))
             };
             if let Err(why) = res {
                 output.abort_msg(&format!(

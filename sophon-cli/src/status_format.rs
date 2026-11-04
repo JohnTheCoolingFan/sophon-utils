@@ -143,9 +143,9 @@ impl StatusFormatStateful {
 
     pub fn updater_download<'a>(
         self,
-        matching_field: &'a str,
+        matching_field: String,
         total_download: u64,
-    ) -> impl Fn(sophon_lib::installer::Update) + Clone + Send + 'a {
+    ) -> impl Fn(sophon_lib::downloader::Message) + Clone + Send + 'a {
         let download_style =
                 ProgressStyle::default_bar()
                 .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta})")
@@ -166,7 +166,7 @@ impl StatusFormatStateful {
                 Self::download_msg_progressbar(
                     progress_bar,
                     msg,
-                    matching_field,
+                    &matching_field,
                     &download_style,
                     &file_check_style,
                 );
@@ -177,17 +177,15 @@ impl StatusFormatStateful {
 
     fn download_msg_progressbar(
         progress_bar: &ProgressBar,
-        msg: sophon_lib::installer::Update,
+        msg: sophon_lib::downloader::Message,
         matching_field: &str,
         download_style: &ProgressStyle,
         file_check_style: &ProgressStyle,
     ) {
         match msg {
-            sophon_lib::installer::Update::DownloadingProgressBytes {
-                downloaded_bytes, ..
-            } => {
+            sophon_lib::downloader::Message::DownloadProgress { progress, .. } => {
                 let reset_eta = progress_bar.position() == 0;
-                progress_bar.set_position(downloaded_bytes);
+                progress_bar.set_position(progress);
                 if reset_eta {
                     progress_bar.reset_elapsed();
                     progress_bar.reset_eta();
@@ -198,35 +196,6 @@ impl StatusFormatStateful {
                     tracing_tracy::client::plot!("Downloading speed", rate);
                 }
             }
-            sophon_lib::installer::Update::CheckingFiles { total_files } => {
-                progress_bar.set_message("Checking existing files");
-                progress_bar.set_style(file_check_style.clone());
-                progress_bar.set_length(total_files);
-                progress_bar.set_position(0);
-            }
-            sophon_lib::installer::Update::CheckingFilesProgress { passed, total } => {
-                progress_bar.set_position(passed);
-                if passed == total {
-                    progress_bar.finish_with_message("All files are already dowloaded");
-                }
-            }
-            sophon_lib::installer::Update::DownloadingStarted {
-                location,
-                total_bytes,
-                ..
-            } => {
-                progress_bar.set_message(format!("Downloading to {}", location.display()));
-                progress_bar.set_style(download_style.clone());
-                progress_bar.set_length(total_bytes);
-                progress_bar.set_position(0);
-                progress_bar.reset_elapsed();
-                progress_bar.reset_eta();
-            }
-            sophon_lib::installer::Update::CheckingFreeSpace(path) => {
-                progress_bar.set_message(format!("Checking free space at {}", path.display()))
-            }
-            sophon_lib::installer::Update::DownloadingFinished => progress_bar
-                .finish_with_message(format!("Finished downloading component {}", matching_field)),
             _ => {}
         }
     }
@@ -235,7 +204,7 @@ impl StatusFormatStateful {
         self,
         matching_field: &'a str,
         total_download: u64,
-    ) -> impl Fn(sophon_lib::installer::Update) + Clone + 'a {
+    ) -> impl Fn(sophon_lib::downloader::Message) + Clone + 'a {
         let download_style =
                 ProgressStyle::default_bar()
                 .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta})")
@@ -267,62 +236,25 @@ impl StatusFormatStateful {
 
     fn repair_msg_progerssbar(
         progress_bar: &ProgressBar,
-        msg: sophon_lib::installer::Update,
+        msg: sophon_lib::downloader::Message,
         matching_field: &str,
         download_style: &ProgressStyle,
         file_check_style: &ProgressStyle,
     ) {
         match msg {
-            sophon_lib::installer::Update::DownloadingProgressBytes {
-                downloaded_bytes, ..
-            } => {
-                progress_bar.set_position(downloaded_bytes);
+            sophon_lib::downloader::Message::DownloadProgress { progress, .. } => {
+                progress_bar.set_position(progress);
                 #[cfg(feature = "tracy")]
                 {
                     let rate = progress_bar.per_sec();
                     tracing_tracy::client::plot!("Downloading speed", rate);
                 }
             }
-            sophon_lib::installer::Update::CheckingFiles { total_files } => {
-                progress_bar.set_message("Checking files");
-                progress_bar.set_style(file_check_style.clone());
-                progress_bar.set_length(total_files);
-                progress_bar.set_position(0);
-            }
-            sophon_lib::installer::Update::CheckingFilesProgress { passed, total } => {
-                progress_bar.set_position(passed);
-                if passed == total {
-                    progress_bar.finish_with_message("All files passed the check");
-                }
-            }
-            sophon_lib::installer::Update::DownloadingStarted {
-                location,
-                total_bytes,
-                ..
-            } => {
-                progress_bar.set_message(format!("Repairing files at {}", location.display()));
-                progress_bar.set_style(download_style.clone());
-                progress_bar.set_length(total_bytes);
-                progress_bar.set_position(0);
-                progress_bar.reset_elapsed();
-            }
-            sophon_lib::installer::Update::CheckingFreeSpace(path) => {
-                progress_bar.set_message(format!("Checking free space at {}", path.display()))
-            }
-            sophon_lib::installer::Update::DownloadingFinished =>
-            {
-                #[allow(clippy::collapsible_match, reason = "only in 1.96.0")]
-                if !progress_bar.is_finished() {
-                    progress_bar.finish_with_message(format!(
-                        "Finished repairing component {}",
-                        matching_field
-                    ))
-                }
-            }
             _ => {}
         }
     }
 
+    #[cfg(feature = "legacy")]
     pub fn updater_update<'a>(
         self,
         total_download: u64,
@@ -355,6 +287,7 @@ impl StatusFormatStateful {
         }
     }
 
+    #[cfg(feature = "legacy")]
     fn update_msg_progerssbar(
         progress_bar: &ProgressBar,
         msg: sophon_lib::updater::Update,
