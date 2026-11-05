@@ -157,6 +157,12 @@ impl SophonDownloaderSettings {
             Semaphore::MAX_PERMITS.min(minimum_buffer_limit.max(self.total_buffer_limit)),
         ));
 
+        if !(self.chunk_verification.verify_hash() || self.file_verification.verify_hash()) {
+            tracing::warn!(
+                "Hash verification is disabled for both chunks and files. Don't complain about broken files!"
+            );
+        }
+
         Arc::new(SophonDownloader {
             client,
             download_info,
