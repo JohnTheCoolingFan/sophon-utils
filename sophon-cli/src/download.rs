@@ -4,6 +4,7 @@ use clap::Args;
 use sophon_lib::{
     GameEdition,
     api::ApiContext,
+    downloader::SophonDownloaderSettings,
     reqwest::{self},
 };
 
@@ -103,30 +104,26 @@ impl DownloadArgs {
 
             let updater = output
                 .clone()
-                .updater_download(matching_field, total_download);
+                .updater_download(matching_field.clone(), total_download);
 
-            let manifest = download_info
-                .as_ref()
-                .download_manifest()
-                .await
-                .expect("manifest download failed")
-                .value;
-
-            let downloader = sophon_lib::downloader::SophonDownloader {
-                api: api.clone(),
-                download_info: download_info.value.clone(),
-                manifest,
-                target_dir: self.game.game_dir.clone(),
+            let downloader = SophonDownloaderSettings {
                 concurrent_download_streams: self.extra.streams,
                 concurrent_files: self.extra.files,
-                total_buffer_limit: self.extra.memory_buffer_limit.unwrap_or(2 * 1024 * 1024)
-                    as usize,
-                chunk_retries: 5,
-                file_retries: 2,
-            };
+                total_buffer_limit: self
+                    .extra
+                    .memory_buffer_limit
+                    .map(|l| l as usize)
+                    .unwrap_or(SophonDownloaderSettings::default().total_buffer_limit),
+                ..SophonDownloaderSettings::default()
+            }
+            .build(download_info)
+            .await
+            .expect("Manifest download failed");
 
             let res = if !self.extra.preload_pretend {
-                downloader.download(Box::new(updater)).await
+                downloader
+                    .download(self.game.game_dir.clone(), Box::new(updater))
+                    .await
             } else {
                 todo!()
                 //downloader.pre_download(threads, Box::new(updater))
@@ -134,12 +131,12 @@ impl DownloadArgs {
             if let Err(why) = res {
                 output.abort_msg(&format!(
                     "Failed to download component `{}`: {why:?}",
-                    download_info.value.matching_field
+                    matching_field
                 ));
             } else {
                 output.print_msg(&format!(
                     "Finished downloading component `{}`",
-                    download_info.value.matching_field
+                    matching_field
                 ));
             }
         }
