@@ -31,8 +31,8 @@ pub fn client_builder() -> ClientBuilder {
         .user_agent(format!("sophon-tools/{}", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .pool_idle_timeout(Duration::from_secs(180))
-    //.http2_keep_alive_interval(Some(Duration::from_secs(30)))
-    //.http2_keep_alive_timeout(Duration::from_secs(20))
+        .http2_keep_alive_interval(Some(Duration::from_secs(30)))
+        .http2_keep_alive_timeout(Duration::from_secs(20))
 }
 
 pub fn prettify_bytes(bytes: u64) -> String {
