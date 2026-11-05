@@ -119,6 +119,8 @@ impl DownloadArgs {
                 target_dir: self.game.game_dir.clone(),
                 concurrent_download_streams: self.extra.streams,
                 concurrent_files: self.extra.files,
+                total_buffer_limit: self.extra.memory_buffer_limit.unwrap_or(2 * 1024 * 1024)
+                    as usize,
                 chunk_retries: 5,
                 file_retries: 2,
             };

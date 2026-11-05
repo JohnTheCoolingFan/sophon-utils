@@ -54,6 +54,7 @@ pub struct SophonDownloader {
     pub manifest: SophonManifestProto,
     pub target_dir: PathBuf,
     pub concurrent_download_streams: usize,
+    pub total_buffer_limit: usize,
     pub concurrent_files: usize,
     pub chunk_retries: usize,
     pub file_retries: usize,
@@ -121,9 +122,29 @@ impl SophonDownloader {
 
         let signal_sink = self.signal_receiver(message_sink);
 
+        let minimum_buffer_limit =
+            self.manifest
+                .assets
+                .iter()
+                .flat_map(|asset| &asset.asset_chunks)
+                .map(|chunk| {
+                    if is_compressed {
+                        chunk.chunk_size
+                    } else {
+                        chunk.chunk_size_decompressed
+                    }
+                })
+                .max()
+                .expect("Hey jimmy, give me a manifest with nothing") as usize;
+
+        let buffer_semaphore = Arc::new(Semaphore::new(
+            Semaphore::MAX_PERMITS.min(minimum_buffer_limit.max(self.total_buffer_limit)),
+        ));
+
         let ctx = DownloadContext {
             client: self.client().clone(),
             chunk_semaphore: download_semaphore,
+            buffer_semaphore,
         };
 
         let mut files_stream = futures::stream::iter(self.manifest.assets.iter().cloned())
@@ -169,6 +190,7 @@ impl SophonDownloader {
 struct DownloadContext {
     client: Client,
     chunk_semaphore: Arc<Semaphore>,
+    buffer_semaphore: Arc<Semaphore>,
 }
 
 #[derive(Debug, Clone)]
@@ -325,9 +347,8 @@ impl AssetDownload {
 
             while let Some((chunk, chunk_stream)) = chunks_stream.next().await {
                 let (chunk_body, permit) = chunk_stream?;
-                // todo: change the permit to be a total chunk size limiter
-                drop(permit);
 
+                // seeks cause the buffered content to get flushed as part of the seek
                 //tmp_file.seek(SeekFrom::Start(chunk.offset)).await?;
 
                 let write_result = match chunk_body {
@@ -341,6 +362,8 @@ impl AssetDownload {
                             .map(|_| chunk.download_size())
                     }
                 };
+
+                drop(permit);
 
                 match write_result {
                     Ok(amt) => {
@@ -393,16 +416,24 @@ impl ChunkDownload {
         ctx: &DownloadContext,
         retries_count: usize,
     ) -> Result<(ChunkBody, OwnedSemaphorePermit), DownloadError> {
-        let permit = ctx
+        let download_permit = ctx
             .chunk_semaphore
             .clone()
             .acquire_owned()
             .await
             .expect("semaphore has been closed");
 
-        with_retries(|| self.clone().try_download(ctx), retries_count)
+        let buffer_permit = ctx
+            .buffer_semaphore
+            .clone()
+            .acquire_many_owned(self.download_size() as u32)
             .await
-            .map(|stream| (stream, permit))
+            .expect("semaphore has been closed");
+
+        let res = with_retries(|| self.clone().try_download(ctx), retries_count).await;
+        drop(download_permit);
+
+        res.map(|body| (body, buffer_permit))
     }
 
     async fn try_download(self, ctx: &DownloadContext) -> Result<ChunkBody, DownloadError> {
