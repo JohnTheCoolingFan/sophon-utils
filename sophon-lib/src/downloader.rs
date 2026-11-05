@@ -1,5 +1,5 @@
 use std::{
-    io::Cursor,
+    io::{Cursor, SeekFrom},
     path::PathBuf,
     sync::{
         Arc,
@@ -15,7 +15,7 @@ use serde::Serialize;
 use thiserror::Error;
 use tokio::{
     fs::File,
-    io::{AsyncWriteExt, BufReader},
+    io::{AsyncSeekExt, AsyncWriteExt, BufReader},
     sync::{OwnedSemaphorePermit, Semaphore},
 };
 use tracing::{Instrument, Level};
@@ -322,12 +322,14 @@ impl AssetDownload {
         );
         */
 
+        /* eliminated by a check during writing
         assert!(
             self.chunks
                 .array_windows::<2>()
                 .all(|[a, b]| { (a.offset + a.decompressed.size) == b.offset }),
             "chunks are not back-to-back!"
         );
+        */
 
         let mut chunks = self.chunks.clone();
 
@@ -347,9 +349,20 @@ impl AssetDownload {
             .collect::<FuturesOrdered<_>>();
 
         let mut file = tokio::task::spawn(async move {
+            let mut downloaded = 0_u64;
             let mut written = 0_u64;
 
             while let Some((chunk, chunk_stream)) = chunks_stream.next().await {
+                if chunk.offset != written {
+                    // a gap between chunks. unlikely, but seek forward if it is the case
+                    tracing::warn!(
+                        pos = downloaded,
+                        chunk_offset = chunk.offset,
+                        "Chunk gap detected!"
+                    );
+                    file.seek(SeekFrom::Start(chunk.offset)).await?;
+                }
+
                 let (chunk_body, permit) = chunk_stream?;
 
                 // seeks cause the buffered content to get flushed as part of the seek
@@ -359,11 +372,9 @@ impl AssetDownload {
                     Either::Left(raw_bytes) => file
                         .write_all(&raw_bytes)
                         .await
-                        .map(|_| chunk.download_size()),
+                        .map(|_| raw_bytes.len() as u64),
                     Either::Right(mut compressed_reader) => {
-                        tokio::io::copy_buf(&mut compressed_reader, &mut file)
-                            .await
-                            .map(|_| chunk.download_size())
+                        tokio::io::copy_buf(&mut compressed_reader, &mut file).await
                     }
                 };
 
@@ -372,10 +383,12 @@ impl AssetDownload {
                 match write_result {
                     Ok(amt) => {
                         written += amt;
-                        (signal_sink)(Signal::ChunkDownload(amt))
+                        let chunk_size = chunk.download_size();
+                        downloaded += chunk_size;
+                        (signal_sink)(Signal::ChunkDownload(chunk_size))
                     }
                     Err(err) => {
-                        (signal_sink)(Signal::DownloadRevert(written));
+                        (signal_sink)(Signal::DownloadRevert(downloaded));
                         return Err(DownloadError::from(err));
                     }
                 }
