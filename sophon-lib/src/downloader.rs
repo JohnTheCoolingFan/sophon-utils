@@ -21,9 +21,13 @@ use tokio::{
 use tracing::{Instrument, Level};
 
 use crate::{
-    api::{ApiContext, schemas::sophon_manifests::SophonDownloadInfo},
+    VerificationLevel,
+    api::{ApiContextWrapper, ApiError, schemas::sophon_manifests::SophonDownloadInfo},
     protos::{SophonManifestAssetChunk, SophonManifestProto},
-    utils::{attempts::with_retries, hashing::check_file_async},
+    utils::{
+        attempts::with_retries,
+        hashing::{check_file_async, md5_hash_str},
+    },
 };
 
 // temp note
@@ -48,22 +52,144 @@ enum Signal {
 }
 
 #[derive(Debug, Clone)]
-pub struct SophonDownloader {
-    pub api: ApiContext,
-    pub download_info: SophonDownloadInfo,
-    pub manifest: SophonManifestProto,
-    pub target_dir: PathBuf,
+pub struct SophonDownloaderSettings {
+    /// How many downloads are allowed to be done in parallel
+    ///
+    /// Default value: 64
     pub concurrent_download_streams: usize,
-    pub total_buffer_limit: usize,
+
+    /// How many files can be processed concurrently (writing, hashing)
+    ///
+    /// Default value: 8
     pub concurrent_files: usize,
+
+    /// How many times a chunk can be retried if an error happens during download.
+    /// If all retries return an error, the downloader returns with that error.
+    ///
+    /// Defautl value: 5
     pub chunk_retries: usize,
+
+    /// How many times a file can be retried if an error happens during writing.
+    /// If all retries return an error, the downloader returns with that error.
+    ///
+    /// Default value: 2
     pub file_retries: usize,
+
+    /// Chunk verification level
+    ///
+    /// Opinion: chunk hash checks are redundant because:
+    /// 1. The entire file is usually hash checked
+    /// 2. The https request would produce an error if the chunk is invalid
+    ///
+    /// Default: [size only](VerificationLevel::SizeOnly)
+    pub chunk_verification: VerificationLevel,
+
+    /// Downloaded file verification level
+    ///
+    /// Opinion: size-only checks are about as good as not checkign at all because the file has a
+    /// length set right after being created
+    ///
+    /// Default: [size and hash](VerificationLevel::SizeAndHash)
+    pub file_verification: VerificationLevel,
+
+    /// Total downloaded chunk buffer limit, in bytes. If it is less than the biggest chunk in the
+    /// download (before being decompressed), the limit will be set to that chunk's downlaod size
+    /// instead.
+    ///
+    /// Default value: 512 [MiB](https://en.wikipedia.org/wiki/Binary_prefix) (512 * 1024 * 1024)
+    pub total_buffer_limit: usize,
+}
+
+impl Default for SophonDownloaderSettings {
+    fn default() -> Self {
+        Self {
+            concurrent_download_streams: 64,
+            concurrent_files: 8,
+            chunk_retries: 5,
+            file_retries: 2,
+            chunk_verification: VerificationLevel::SizeOnly,
+            file_verification: VerificationLevel::SizeAndHash,
+            total_buffer_limit: 512 * 1024 * 1024,
+        }
+    }
+}
+
+impl SophonDownloaderSettings {
+    /// Fetch the manifest and build the [`SophonDownloader`]
+    pub async fn build(
+        self,
+        download_info: ApiContextWrapper<'_, SophonDownloadInfo>,
+    ) -> Result<Arc<SophonDownloader>, ApiError> {
+        let manifest = download_info.as_ref().download_manifest().await?.value;
+        let client = download_info.ctx.client.clone();
+        let download_info = download_info.value;
+
+        Ok(self.build_with_manifest(client, download_info, manifest))
+    }
+
+    /// A version of [`Self::build`] which requires you to fetch the things yourself
+    pub fn build_with_manifest(
+        self,
+        client: Client,
+        download_info: SophonDownloadInfo,
+        manifest: SophonManifestProto,
+    ) -> Arc<SophonDownloader> {
+        let is_compressed = download_info.chunk_download.compression == 1;
+
+        let chunk_semaphore = Arc::new(Semaphore::new(self.concurrent_download_streams));
+
+        let minimum_buffer_limit = manifest
+            .assets
+            .iter()
+            .flat_map(|asset| &asset.asset_chunks)
+            .map(|chunk| {
+                if is_compressed {
+                    chunk.chunk_size
+                } else {
+                    chunk.chunk_size_decompressed
+                }
+            })
+            .max()
+            .expect("Hey Jimmy, give me a manifest with nothing")
+            as usize;
+
+        let buffer_semaphore = Arc::new(Semaphore::new(
+            Semaphore::MAX_PERMITS.min(minimum_buffer_limit.max(self.total_buffer_limit)),
+        ));
+
+        Arc::new(SophonDownloader {
+            client,
+            download_info,
+            manifest,
+            settings: self,
+            chunk_semaphore,
+            buffer_semaphore,
+        })
+    }
+}
+
+// I know technially all fields implement Clone, but this is not supposed to be cloned a lot, wrap
+// in an Arc instead
+#[derive(Debug)]
+pub struct SophonDownloader {
+    client: Client,
+    download_info: SophonDownloadInfo,
+    manifest: SophonManifestProto,
+    settings: SophonDownloaderSettings,
+    chunk_semaphore: Arc<Semaphore>,
+    buffer_semaphore: Arc<Semaphore>,
 }
 
 impl SophonManifestAssetChunk {
-    fn chunk_download(&self, url_base: &str, is_compressed: bool) -> ChunkDownload {
+    fn chunk_download(
+        &self,
+        downloader: &Arc<SophonDownloader>,
+        url_base: &str,
+        is_compressed: bool,
+    ) -> ChunkDownload {
         let chunk_url = format!("{url_base}/{}", self.chunk_name);
         ChunkDownload {
+            downloader: downloader.clone(),
             url: chunk_url,
             offset: self.chunk_on_file_offset,
             decompressed: SizeAndHash {
@@ -79,6 +205,44 @@ impl SophonManifestAssetChunk {
 }
 
 impl SophonDownloader {
+    pub async fn download(
+        self: Arc<Self>,
+        game_dir: PathBuf,
+        message_sink: Box<dyn Fn(Message) + Send + Sync>,
+    ) -> Result<(), DownloadError> {
+        let chunk_download_base = self.chunk_download_base();
+
+        let is_compressed = self.download_info.chunk_download.compression == 1;
+
+        let signal_sink = self.signal_receiver(message_sink);
+
+        let mut files_stream = futures::stream::iter(self.manifest.assets.iter().cloned())
+            .map(|asset| {
+                let target_path = game_dir.join(&asset.asset_name);
+                let chunks = asset
+                    .asset_chunks
+                    .into_iter()
+                    .map(|chunk| chunk.chunk_download(&self, &chunk_download_base, is_compressed))
+                    .collect();
+                let asset = AssetDownload {
+                    target_path,
+                    chunks,
+                    size: asset.asset_size,
+                    md5: asset.asset_hash_md5.clone(),
+                    verification: self.settings.file_verification,
+                };
+
+                asset.download(self.settings.file_retries, signal_sink.clone())
+            })
+            .buffered(self.settings.concurrent_files);
+
+        while let Some(res) = files_stream.next().await {
+            res?;
+        }
+
+        Ok(())
+    }
+
     fn signal_receiver(
         &self,
         message_sink: Box<dyn Fn(Message) + Send + Sync>,
@@ -111,72 +275,6 @@ impl SophonDownloader {
         signal_receiver
     }
 
-    pub async fn download(
-        self,
-        message_sink: Box<dyn Fn(Message) + Send + Sync>,
-    ) -> Result<(), DownloadError> {
-        let download_semaphore = Arc::new(Semaphore::new(self.concurrent_download_streams));
-        let chunk_download_base = self.chunk_download_base();
-
-        let is_compressed = self.download_info.chunk_download.compression == 1;
-
-        let signal_sink = self.signal_receiver(message_sink);
-
-        let minimum_buffer_limit =
-            self.manifest
-                .assets
-                .iter()
-                .flat_map(|asset| &asset.asset_chunks)
-                .map(|chunk| {
-                    if is_compressed {
-                        chunk.chunk_size
-                    } else {
-                        chunk.chunk_size_decompressed
-                    }
-                })
-                .max()
-                .expect("Hey jimmy, give me a manifest with nothing") as usize;
-
-        let buffer_semaphore = Arc::new(Semaphore::new(
-            Semaphore::MAX_PERMITS.min(minimum_buffer_limit.max(self.total_buffer_limit)),
-        ));
-
-        let ctx = DownloadContext {
-            client: self.client().clone(),
-            chunk_semaphore: download_semaphore,
-            buffer_semaphore,
-        };
-
-        let mut files_stream = futures::stream::iter(self.manifest.assets.iter().cloned())
-            .map(|asset| {
-                let target_path = self.target_dir.join(&asset.asset_name);
-                let chunks = asset
-                    .asset_chunks
-                    .into_iter()
-                    .map(|chunk| chunk.chunk_download(&chunk_download_base, is_compressed))
-                    .collect();
-                let asset = AssetDownload {
-                    target_path,
-                    chunks,
-                    size: asset.asset_size,
-                    md5: asset.asset_hash_md5.clone(),
-                };
-
-                asset.download(&ctx, self.file_retries, signal_sink.clone())
-            })
-            .buffered(self.concurrent_files);
-
-        while let Some(res) = files_stream.next().await {
-            res?;
-        }
-
-        Ok(())
-    }
-
-    fn client(&self) -> &Client {
-        &self.api.client
-    }
-
     fn chunk_download_base(&self) -> String {
         format!(
             "{}{}",
@@ -187,18 +285,12 @@ impl SophonDownloader {
 }
 
 #[derive(Debug, Clone)]
-struct DownloadContext {
-    client: Client,
-    chunk_semaphore: Arc<Semaphore>,
-    buffer_semaphore: Arc<Semaphore>,
-}
-
-#[derive(Debug, Clone)]
 struct AssetDownload {
     target_path: PathBuf,
     chunks: Vec<ChunkDownload>,
     size: u64,
     md5: String,
+    verification: VerificationLevel,
 }
 
 impl AssetDownload {
@@ -206,10 +298,9 @@ impl AssetDownload {
         self.target_path.with_added_extension("tmp")
     }
 
-    #[tracing::instrument(level = Level::ERROR, err, skip(self, ctx, signal_sink), fields(file = ?self.target_path))]
+    #[tracing::instrument(level = Level::ERROR, err, skip(self, retries_count, signal_sink), fields(file = ?self.target_path))]
     async fn download(
         self,
-        ctx: &DownloadContext,
         retries_count: usize,
         signal_sink: Arc<dyn Fn(Signal) + Send + Sync>,
     ) -> Result<(), DownloadError> {
@@ -218,17 +309,9 @@ impl AssetDownload {
             .parent()
             .expect("self.target_path cannot be a path that terminates in a root or prefix or be an empty string");
         tokio::fs::create_dir_all(&parent_dir).await?;
-        // done by using StreamExt::buffered
-        /*
-        let _permit = ctx
-            .asset_semaphore
-            .acquire()
-            .await
-            .expect("semaphore has been closed");
-        */
 
         let res = with_retries(
-            || self.clone().try_download(ctx, signal_sink.clone()),
+            || self.clone().try_download(signal_sink.clone()),
             retries_count,
         )
         .await;
@@ -242,7 +325,6 @@ impl AssetDownload {
 
     async fn try_download(
         self,
-        ctx: &DownloadContext,
         signal_sink: Arc<dyn Fn(Signal) + Send + Sync>,
     ) -> Result<(), DownloadError> {
         let tmp_path = self.temp_path();
@@ -250,6 +332,8 @@ impl AssetDownload {
         match self.target_path.try_exists() {
             Ok(true) => {
                 // check if file is ok and then remove tmp file if it exists too
+                //
+                // verification level is ignored since this is an unexpected case
                 if check_file_async(&self.target_path, self.size, Some(&self.md5)).await? {
                     tracing::info!("File is already downloaded, skipping");
 
@@ -277,7 +361,9 @@ impl AssetDownload {
         let tmp_file = match File::create_new(&tmp_path).await {
             Ok(tmp_file) => tmp_file,
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                // check if file is ok and try to resume?
+                // check if tmp file is ok
+                //
+                // verification level is ignored since this is an unexpected case
                 if check_file_async(&tmp_path, self.size, Some(&self.md5)).await? {
                     tracing::info!(
                         "Temporary file is already downloaded and passes checks, skipping download"
@@ -292,9 +378,16 @@ impl AssetDownload {
             Err(err) => return Err(err.into()),
         };
 
-        self.download_into(tmp_file, ctx, signal_sink).await?;
+        self.download_into(tmp_file, signal_sink).await?;
 
-        if self.check_tmp(true).await? {
+        let is_valid = if self.verification.verify_size() {
+            self.check_tmp(self.verification.verify_hash()).await?
+        } else {
+            // Skip all checks entirely if no verification is requested
+            true
+        };
+
+        if is_valid {
             tokio::fs::rename(&tmp_path, self.target_path).await?
         } else {
             return Err(DownloadError::FileCheckFailed);
@@ -306,7 +399,6 @@ impl AssetDownload {
     async fn download_into(
         &self,
         mut file: File,
-        ctx: &DownloadContext,
         signal_sink: Arc<dyn Fn(Signal) + Send + Sync>,
     ) -> Result<(), DownloadError> {
         file.set_len(self.size).await?;
@@ -315,16 +407,11 @@ impl AssetDownload {
 
         chunks.sort_unstable_by_key(|chunk| chunk.offset);
 
-        let ctx_clone = ctx.clone();
-
         let mut chunks_stream = chunks
             .into_iter()
-            .map(move |chunk: ChunkDownload| {
-                let ctx = ctx_clone.clone();
-                async move {
-                    let res = chunk.download(&ctx, 5).await;
-                    (chunk, res)
-                }
+            .map(move |chunk: ChunkDownload| async move {
+                let res = chunk.download().await;
+                (chunk, res)
             })
             .collect::<FuturesOrdered<_>>();
 
@@ -394,6 +481,7 @@ impl AssetDownload {
 
 #[derive(Debug, Clone)]
 struct ChunkDownload {
+    downloader: Arc<SophonDownloader>,
     url: String,
     offset: u64,
     decompressed: SizeAndHash,
@@ -407,34 +495,28 @@ impl ChunkDownload {
         self.compressed.as_ref().unwrap_or(&self.decompressed).size
     }
 
-    #[tracing::instrument(level = Level::ERROR, err, skip(self, ctx), fields(url = self.url))]
-    async fn download(
-        &self,
-        ctx: &DownloadContext,
-        retries_count: usize,
-    ) -> Result<(ChunkBody, OwnedSemaphorePermit), DownloadError> {
-        let download_permit = ctx
-            .chunk_semaphore
-            .clone()
-            .acquire_owned()
-            .await
-            .expect("semaphore has been closed");
+    fn download_hash(&self) -> &str {
+        &self.compressed.as_ref().unwrap_or(&self.decompressed).md5
+    }
 
-        let buffer_permit = ctx
-            .buffer_semaphore
-            .clone()
-            .acquire_many_owned(self.download_size() as u32)
-            .await
-            .expect("semaphore has been closed");
+    #[tracing::instrument(level = Level::ERROR, err, skip(self), fields(url = self.url))]
+    async fn download(&self) -> Result<(ChunkBody, OwnedSemaphorePermit), DownloadError> {
+        let download_permit = self.download_permit().await;
+        let buffer_permit = self.buffer_permit().await;
 
-        let res = with_retries(|| self.clone().try_download(ctx), retries_count).await;
+        let res = with_retries(
+            || self.clone().try_download(),
+            self.downloader.settings.chunk_retries,
+        )
+        .await;
         drop(download_permit);
 
         res.map(|body| (body, buffer_permit))
     }
 
-    async fn try_download(self, ctx: &DownloadContext) -> Result<ChunkBody, DownloadError> {
-        let ctx = ctx.clone();
+    async fn try_download(self) -> Result<ChunkBody, DownloadError> {
+        let client = self.downloader.client.clone();
+        let verification = self.downloader.settings.chunk_verification;
         let Self {
             url,
             decompressed,
@@ -446,21 +528,51 @@ impl ChunkDownload {
 
         tokio::spawn(
             async move {
-                let response = ctx.client.get(url).send().await?.error_for_status()?;
+                let response = client.get(url).send().await?.error_for_status()?;
                 let expected_size = compressed.as_ref().unwrap_or(&decompressed).size;
 
-                if let Some(content_length) = response.content_length() {
+                if verification.verify_size() {
+                    if let Some(content_length) = response.content_length() {
+                        if content_length != expected_size {
+                            return Err(DownloadError::ResponseSizeMismatch {
+                                expected: expected_size,
+                                got: content_length,
+                            });
+                        }
+                    } else {
+                        tracing::warn!("No content length on the request!");
+                    }
+                }
+
+                let chunk_body = response.bytes().await?;
+
+                if verification.verify_size() {
+                    let content_length = chunk_body.len() as u64;
                     if content_length != expected_size {
                         return Err(DownloadError::ResponseSizeMismatch {
                             expected: expected_size,
                             got: content_length,
                         });
                     }
-                } else {
-                    tracing::warn!("No content length on the request!");
                 }
 
-                let chunk_body = response.bytes().await?;
+                if verification.verify_hash() {
+                    // from Bytes doc comment:
+                    // > A cheaply cloneable
+                    let body_clone = chunk_body.clone();
+                    let chunk_hash = tokio::task::spawn_blocking(move || md5_hash_str(&body_clone))
+                        .await
+                        .expect("hashing panicked");
+                    let expected_hash = &compressed.as_ref().unwrap_or(&decompressed).md5;
+                    if expected_hash.eq_ignore_ascii_case(&chunk_hash) {
+                        tracing::error!(
+                            expected = expected_hash,
+                            got = chunk_hash,
+                            "Chunk hash mismatch"
+                        );
+                        return Err(DownloadError::ChunkHashMismatch);
+                    }
+                }
 
                 if compressed.is_some() {
                     Ok(Either::Right(BufReader::new(ZstdDecoder::new(
@@ -474,6 +586,25 @@ impl ChunkDownload {
         )
         .await
         .expect("task panicked!")
+    }
+
+    async fn download_permit(&self) -> OwnedSemaphorePermit {
+        self.downloader
+            .chunk_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .expect("semaphore has been closed")
+    }
+
+    async fn buffer_permit(&self) -> OwnedSemaphorePermit {
+        self.downloader
+            .buffer_semaphore
+            .clone()
+            // no chunk is ever going to be over 4GiB
+            .acquire_many_owned(self.download_size() as u32)
+            .await
+            .expect("semaphore has been closed")
     }
 }
 
@@ -496,6 +627,9 @@ pub enum DownloadError {
 
     #[error("Downloaded file was invalid")]
     FileCheckFailed,
+
+    #[error("Chunk hash mismatch")]
+    ChunkHashMismatch,
 }
 
 // Some parts wrap reqwest errors using [`std::io::Error::other`] so handle that here

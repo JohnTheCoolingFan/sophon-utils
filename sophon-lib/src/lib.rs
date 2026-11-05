@@ -121,3 +121,29 @@ fn divide_threads(thread_count: usize) -> Result<(NonZeroUsize, NonZeroUsize), S
         ))
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VerificationLevel {
+    /// Do not perform any verification
+    None,
+    /// Only check the size
+    SizeOnly,
+    /// Check both size and hash
+    SizeAndHash,
+}
+
+impl VerificationLevel {
+    pub(crate) fn verify_size(self) -> bool {
+        match self {
+            Self::None => false,
+            Self::SizeOnly | Self::SizeAndHash => true,
+        }
+    }
+
+    pub(crate) fn verify_hash(self) -> bool {
+        match self {
+            Self::None | Self::SizeOnly => false,
+            Self::SizeAndHash => true,
+        }
+    }
+}
