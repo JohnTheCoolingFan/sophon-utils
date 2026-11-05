@@ -311,26 +311,6 @@ impl AssetDownload {
     ) -> Result<(), DownloadError> {
         file.set_len(self.size).await?;
 
-        // these 2 assertions should not make it to release.
-
-        /* eliminated by sorting the chunks
-        assert!(
-            self.chunks
-                .array_windows::<2>()
-                .all(|[a, b]| { a.offset < b.offset }),
-            "chunk offsets are not sorted!"
-        );
-        */
-
-        /* eliminated by a check during writing
-        assert!(
-            self.chunks
-                .array_windows::<2>()
-                .all(|[a, b]| { (a.offset + a.decompressed.size) == b.offset }),
-            "chunks are not back-to-back!"
-        );
-        */
-
         let mut chunks = self.chunks.clone();
 
         chunks.sort_unstable_by_key(|chunk| chunk.offset);
