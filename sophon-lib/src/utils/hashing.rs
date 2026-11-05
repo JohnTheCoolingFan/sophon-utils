@@ -9,13 +9,13 @@ use digest_io::IoWrapper;
 use md5::{Digest, Md5};
 use tracing::Level;
 
-fn md5_hash_str(data: &[u8]) -> String {
+pub fn md5_hash_str(data: &[u8]) -> String {
     let digest = Md5::digest(data);
     format!("{:x}", HexDisplay(&digest))
 }
 
 #[allow(dead_code)]
-fn bytes_check_md5(data: &[u8], expected_hash: &str) -> bool {
+pub fn bytes_check_md5(data: &[u8], expected_hash: &str) -> bool {
     let computed_hash = md5_hash_str(data);
 
     expected_hash == computed_hash
@@ -83,7 +83,7 @@ pub async fn check_file_async(
     Ok(true)
 }
 
-fn file_region_hash_md5(file: &mut File, offset: u64, length: u64) -> std::io::Result<String> {
+pub fn file_region_hash_md5(file: &mut File, offset: u64, length: u64) -> std::io::Result<String> {
     file.seek(SeekFrom::Start(offset))?;
 
     let mut region_reader = BufReader::new(file.take(length));
