@@ -51,7 +51,9 @@ enum Signal {
     DownloadRevert(u64),
 }
 
-#[derive(Debug, Clone)]
+pub type SortFn = Box<dyn Fn(&str, &str) -> std::cmp::Ordering + Send + Sync>;
+pub type FilterFn = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
 pub struct SophonDownloaderSettings {
     /// How many downloads are allowed to be done in parallel
     ///
@@ -92,12 +94,45 @@ pub struct SophonDownloaderSettings {
     /// Default: [size and hash](VerificationLevel::SizeAndHash)
     pub file_verification: VerificationLevel,
 
+    /// Function to use to sort the assets, if a specific order is desired
+    ///
+    /// See also: [`Vec::sort_unstable_by`](slice::sort_unstable_by)
+    ///
+    /// Default: None
+    pub asset_sort: Option<SortFn>,
+
+    /// Function to determine which assets to download
+    ///
+    /// See also: [`Vec::retain`]
+    ///
+    /// Default: None
+    pub asset_filter: Option<FilterFn>,
+
     /// Total downloaded chunk buffer limit, in bytes. If it is less than the biggest chunk in the
     /// download (before being decompressed), the limit will be set to that chunk's downlaod size
     /// instead.
     ///
     /// Default value: 512 [MiB](https://en.wikipedia.org/wiki/Binary_prefix) (512 * 1024 * 1024)
     pub total_buffer_limit: usize,
+}
+
+impl std::fmt::Debug for SophonDownloaderSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SophonDownloaderSettings")
+            .field(
+                "concurrent_download_streams",
+                &self.concurrent_download_streams,
+            )
+            .field("concurrent_files", &self.concurrent_files)
+            .field("chunk_retries", &self.chunk_retries)
+            .field("file_retries", &self.file_retries)
+            .field("chunk_verification", &self.chunk_verification)
+            .field("file_verification", &self.file_verification)
+            .field("asset_sort", &"<omitted>")
+            .field("asset_filter", &"<omitted>")
+            .field("total_buffer_limit", &self.total_buffer_limit)
+            .finish()
+    }
 }
 
 impl Default for SophonDownloaderSettings {
@@ -109,6 +144,8 @@ impl Default for SophonDownloaderSettings {
             file_retries: 2,
             chunk_verification: VerificationLevel::SizeOnly,
             file_verification: VerificationLevel::SizeAndHash,
+            asset_sort: None,
+            asset_filter: None,
             total_buffer_limit: 512 * 1024 * 1024,
         }
     }
@@ -132,9 +169,21 @@ impl SophonDownloaderSettings {
         self,
         client: Client,
         download_info: SophonDownloadInfo,
-        manifest: SophonManifestProto,
+        mut manifest: SophonManifestProto,
     ) -> Arc<SophonDownloader> {
         let is_compressed = download_info.chunk_download.compression == 1;
+
+        if let Some(filter_fn) = &self.asset_filter {
+            manifest
+                .assets
+                .retain(|asset| (filter_fn)(&asset.asset_name));
+        }
+
+        if let Some(sort_fn) = &self.asset_sort {
+            manifest.assets.sort_unstable_by(|asset_a, asset_b| {
+                (sort_fn)(&asset_a.asset_name, &asset_b.asset_name)
+            });
+        }
 
         let chunk_semaphore = Arc::new(Semaphore::new(self.concurrent_download_streams));
 
