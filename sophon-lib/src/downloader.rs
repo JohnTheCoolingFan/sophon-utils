@@ -30,12 +30,6 @@ use crate::{
     },
 };
 
-// temp note
-// Error handling differences against the sycn version:
-//  - Non-fatal errors are reported through `tracing` which would still be logged, potentially to
-//    some sort of UI
-//  - Fatal errors should result in the error being returned, aborting the download progress
-
 #[derive(Debug, Clone, Serialize)]
 pub enum Message {
     DownloadProgress { total: u64, progress: u64 },
