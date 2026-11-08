@@ -66,13 +66,13 @@ pub struct SophonDownloaderSettings {
     pub concurrent_files: usize,
 
     /// How many times a chunk can be retried if an error happens during download.
-    /// If all retries return an error, the downloader returns with that error.
+    /// If all retries return an error, the downloader returns with the last error.
     ///
     /// Defautl value: 5
     pub chunk_retries: usize,
 
     /// How many times a file can be retried if an error happens during writing.
-    /// If all retries return an error, the downloader returns with that error.
+    /// If all retries return an error, the downloader returns with the last error.
     ///
     /// Default value: 2
     pub file_retries: usize,
@@ -88,7 +88,7 @@ pub struct SophonDownloaderSettings {
 
     /// Downloaded file verification level
     ///
-    /// Opinion: size-only checks are about as good as not checkign at all because the file has a
+    /// Opinion: size-only checks are about as good as not checking at all because the file has a
     /// length set right after being created
     ///
     /// Default: [size and hash](VerificationLevel::SizeAndHash)
