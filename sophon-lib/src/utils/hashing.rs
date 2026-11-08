@@ -52,35 +52,70 @@ pub fn check_file(
     Ok(file_md5 == expected_md5)
 }
 
-#[tracing::instrument(level = Level::ERROR, err)]
 pub async fn check_file_async(
     file_path: &Path,
     expected_size: u64,
     expected_md5: Option<&str>,
 ) -> std::io::Result<bool> {
-    let Ok(fs_metadata) = tokio::fs::metadata(file_path).await else {
-        return Ok(false);
+    let report = check_file_async_report(file_path, Some(expected_size), expected_md5).await?;
+
+    Ok(report
+        .inspect(|report| {
+            tracing::warn!(?report, "File was not valid");
+        })
+        .is_none())
+}
+
+#[tracing::instrument(level = Level::ERROR, err)]
+pub async fn check_file_async_report(
+    path: &Path,
+    expected_size: Option<u64>,
+    expected_hash: Option<&str>,
+) -> std::io::Result<Option<FileCheckReport>> {
+    let metadata = match tokio::fs::metadata(path).await {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Some(FileCheckReport::Missing));
+        }
+        Err(err) => return Err(err),
+        Ok(meta) => meta,
     };
 
-    let file_size = fs_metadata.len();
-
-    if file_size != expected_size {
-        tracing::warn!(got = file_size, "File size mismatch");
-        return Ok(false);
-    }
-
-    if let Some(expected_md5) = expected_md5 {
-        let file_path_owned = file_path.to_owned();
-        let hash = tokio::task::spawn_blocking(move || crate::file_md5_hash_str(file_path_owned))
-            .await??;
-
-        if hash != expected_md5 {
-            tracing::warn!(got = hash, "File hash mismatch");
-            return Ok(false);
+    if let Some(expected_size) = expected_size {
+        let file_size = metadata.len();
+        if file_size != expected_size {
+            return Ok(Some(FileCheckReport::WrongSize {
+                expected: expected_size,
+                got: file_size,
+            }));
         }
     }
 
-    Ok(true)
+    if let Some(expected_hash) = expected_hash {
+        let file_path_owned = path.to_owned();
+        let file_hash =
+            tokio::task::spawn_blocking(move || crate::file_md5_hash_str(file_path_owned))
+                .await
+                .expect("hashing panicked")?;
+
+        if expected_hash != file_hash.as_str() {
+            return Ok(Some(FileCheckReport::WrongHash {
+                expected: expected_hash.to_owned().into_boxed_str(),
+                got: file_hash.into_boxed_str(),
+            }));
+        }
+    }
+
+    Ok(None)
+}
+
+#[derive(Debug, Clone)]
+pub enum FileCheckReport {
+    /// Asset is missing
+    Missing,
+    /// Asset has the wrong size
+    WrongSize { expected: u64, got: u64 },
+    /// Asset has the right size, but wrong hash
+    WrongHash { expected: Box<str>, got: Box<str> },
 }
 
 pub fn file_region_hash_md5(file: &mut File, offset: u64, length: u64) -> std::io::Result<String> {
