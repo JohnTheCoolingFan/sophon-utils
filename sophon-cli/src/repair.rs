@@ -1,7 +1,9 @@
 use std::{path::PathBuf, time::Duration};
 
 use clap::Args;
-use sophon_lib::{GameEdition, api::ApiContext, reqwest};
+use sophon_lib::{
+    GameEdition, api::ApiContext, client_builder, downloader::SophonDownloaderSettings, reqwest,
+};
 
 use super::{DownloadParameters, GameCommon};
 use crate::{CustomPackageInfo, status_format::StatusFormat};
@@ -30,7 +32,7 @@ pub struct RepairArgs {
 }
 
 impl RepairArgs {
-    pub fn repair(
+    pub async fn repair(
         mut self,
         edition: GameEdition,
         temp_dir: PathBuf,
@@ -45,14 +47,18 @@ impl RepairArgs {
 
         if let Some(game_ver) = &mut self.version
             && game_ver == "auto"
-            && let Some(auto_ver) =
-                super::update::autodetect_game_ver(&self.game.game_dir, &self.game.game, &edition)
-                    .inspect_err(|err| {
-                        output.print_msg(&format!("Error autodetecting game version: {err}"));
-                    })
-                    .unwrap_or(None)
+            && let Some(auto_ver) = sophon_lib::version_detect::game_scan(
+                &self.game.game_dir,
+                &self.game.game,
+                &edition,
+            )
+            .await
+            .inspect_err(|err| {
+                output.print_msg(&format!("Error autodetecting game version: {err}"));
+            })
+            .unwrap_or(None)
         {
-            *game_ver = auto_ver
+            *game_ver = auto_ver.to_string()
         }
 
         let components = self
@@ -60,14 +66,9 @@ impl RepairArgs {
             .component
             .unwrap_or_else(|| vec!["game".to_owned()]);
         // doing this conversion because the blocking client doesn't have these options
-        let client = reqwest::blocking::ClientBuilder::from(
-            reqwest::ClientBuilder::new()
-                .http2_adaptive_window(true)
-                .http2_keep_alive_while_idle(true)
-                .timeout(Duration::from_secs(30)),
-        )
-        .build()
-        .expect("Client configuration should be valid");
+        let client = client_builder()
+            .build()
+            .expect("Client configuration should be valid");
 
         let api = ApiContext { client, edition };
 
@@ -77,7 +78,10 @@ impl RepairArgs {
                 api.wrap(adhoc_package_info)
             } else {
                 output.print_msg("Fetching download information...");
-                let branches = api.game_branches().expect("Failed to get game branches");
+                let branches = api
+                    .game_branches()
+                    .await
+                    .expect("Failed to get game branches");
                 branches
                     .as_ref()
                     .package_latest_or_version(&self.game.game, self.version.as_deref(), false)
@@ -88,6 +92,7 @@ impl RepairArgs {
         let mut downloads_info = package_info
             .as_ref()
             .downloads()
+            .await
             .expect("Failed to get download info");
 
         downloads_info
@@ -103,38 +108,42 @@ impl RepairArgs {
                 .into_iter()
                 .filter(|download_info| components.contains(&download_info.matching_field))
         }) {
-            let total_download = download_info
-                .value
-                .stats
-                .compressed_size
-                .parse::<u64>()
-                .expect("API must have valid integer");
+            let total_download = download_info.value.stats.compressed_size;
 
             let matching_field = download_info.value.matching_field.clone();
 
             let updater = output
                 .clone()
-                .updater_repair(&matching_field, total_download);
+                .updater_repair(matching_field.clone(), total_download);
 
-            let mut downloader =
-                sophon_lib::installer::SophonInstaller::new(download_info.as_ref(), &temp_dir)
-                    .expect("Failed to construct downloader")
-                    .with_free_space_check(!self.extra.skip_free_space_check);
-            downloader.inplace = self.inplace;
-            downloader.chunks_in_mem = self.extra.chunk_buffer_memory;
-            downloader.chunks_queue_data_limit = self.extra.memory_buffer_limit;
-            downloader.skip_download_repair = self.dry_run;
-            downloader.mode_repair = true;
+            let downloader = self
+                .extra
+                .to_downloader_settings()
+                .build(download_info)
+                .await
+                .expect("Manifest download failed");
 
-            if let Err(why) = downloader.install(&self.game.game_dir, threads, Box::new(updater)) {
+            let res = if self.dry_run {
+                downloader
+                    .check(
+                        self.game.game_dir.clone(),
+                        sophon_lib::VerificationLevel::SizeAndHash,
+                        Box::new(updater),
+                    )
+                    .await
+            } else {
+                todo!()
+            };
+
+            if let Err(why) = res {
                 output.abort_msg(&format!(
                     "Failed to repair component `{}`: {why:?}",
-                    download_info.value.matching_field
+                    matching_field
                 ));
             } else if !output.is_finished() {
                 output.print_msg(&format!(
                     "Component `{}`: not all files passed the check",
-                    download_info.value.matching_field
+                    matching_field
                 ));
             }
         }

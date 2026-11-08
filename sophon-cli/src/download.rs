@@ -70,11 +70,9 @@ impl DownloadArgs {
             api.wrap(adhoc_package_info)
         } else {
             output.print_msg("Fetching download information...");
-            let branches = api
-                .game_branches()
+            api.game_branches()
                 .await
-                .expect("Failed to get game branches");
-            branches
+                .expect("Failed to get game branches")
                 .as_ref()
                 .package_latest_or_version(&self.game.game, self.version.as_deref(), self.preload)
                 .expect("Failed to find game branch")
@@ -106,19 +104,12 @@ impl DownloadArgs {
                 .clone()
                 .updater_download(matching_field.clone(), total_download);
 
-            let downloader = SophonDownloaderSettings {
-                concurrent_download_streams: self.extra.streams,
-                concurrent_files: self.extra.files,
-                total_buffer_limit: self
-                    .extra
-                    .memory_buffer_limit
-                    .map(|l| l as usize)
-                    .unwrap_or(SophonDownloaderSettings::default().total_buffer_limit),
-                ..SophonDownloaderSettings::default()
-            }
-            .build(download_info)
-            .await
-            .expect("Manifest download failed");
+            let downloader = self
+                .extra
+                .to_downloader_settings()
+                .build(download_info)
+                .await
+                .expect("Manifest download failed");
 
             let res = if !self.extra.preload_pretend {
                 downloader

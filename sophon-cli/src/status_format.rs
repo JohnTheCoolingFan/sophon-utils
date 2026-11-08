@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use clap::ValueEnum;
 use indicatif::{ProgressBar, ProgressStyle};
-use sophon_lib::api::schemas::{sophon_diff::SophonDiffs, sophon_manifests::SophonDownloads};
+use sophon_lib::{
+    api::schemas::{sophon_diff::SophonDiffs, sophon_manifests::SophonDownloads},
+    downloader::RepairProgress,
+};
 
 use super::ndjson_messages::NdJsonMessage;
 use crate::pretty_print::PrettyPrint;
@@ -202,9 +205,9 @@ impl StatusFormatStateful {
 
     pub fn updater_repair<'a>(
         self,
-        matching_field: &'a str,
+        matching_field: String,
         total_download: u64,
-    ) -> impl Fn(sophon_lib::downloader::Message) + Clone + 'a {
+    ) -> impl Fn(sophon_lib::downloader::RepairProgress) + Clone + 'a {
         let download_style =
                 ProgressStyle::default_bar()
                 .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta})")
@@ -225,7 +228,7 @@ impl StatusFormatStateful {
                 Self::repair_msg_progerssbar(
                     progress_bar,
                     msg,
-                    matching_field,
+                    &matching_field,
                     &download_style,
                     &file_check_style,
                 );
@@ -236,22 +239,20 @@ impl StatusFormatStateful {
 
     fn repair_msg_progerssbar(
         progress_bar: &ProgressBar,
-        msg: sophon_lib::downloader::Message,
+        msg: sophon_lib::downloader::RepairProgress,
         matching_field: &str,
         download_style: &ProgressStyle,
         file_check_style: &ProgressStyle,
     ) {
-        match msg {
-            sophon_lib::downloader::Message::DownloadProgress { progress, .. } => {
-                progress_bar.set_position(progress);
-                #[cfg(feature = "tracy")]
-                {
-                    let rate = progress_bar.per_sec();
-                    tracing_tracy::client::plot!("Downloading speed", rate);
-                }
-            }
-            _ => {}
-        }
+        let RepairProgress {
+            checked,
+            passed,
+            repaired,
+            ..
+        } = msg;
+
+        progress_bar.set_position(checked as u64);
+        progress_bar.set_message(format!("{passed} passed, {repaired} repaired"));
     }
 
     #[cfg(feature = "legacy")]

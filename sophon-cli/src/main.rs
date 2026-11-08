@@ -1,7 +1,9 @@
 use std::{io::BufReader, path::PathBuf, str::FromStr};
 
 use clap::{Args, Parser, Subcommand, ValueHint};
-use sophon_lib::{GameEdition, api::schemas::package::PackageInfo};
+use sophon_lib::{
+    GameEdition, api::schemas::package::PackageInfo, downloader::SophonDownloaderSettings,
+};
 use tracing_subscriber::{
     EnvFilter, Layer, filter::filter_fn, layer::SubscriberExt, util::SubscriberInitExt,
 };
@@ -9,7 +11,6 @@ use tracing_subscriber::{
 mod api_data;
 mod download;
 mod ndjson_messages;
-#[cfg(feature = "legacy")]
 mod repair;
 mod status_format;
 #[cfg(feature = "legacy")]
@@ -17,7 +18,6 @@ mod update;
 
 use api_data::{DumpFormat, DumpTarget};
 use download::DownloadArgs;
-#[cfg(feature = "legacy")]
 use repair::RepairArgs;
 #[cfg(feature = "legacy")]
 use update::UpdateArgs;
@@ -53,7 +53,6 @@ enum Action {
     #[cfg(feature = "legacy")]
     Update(#[command(flatten)] UpdateArgs),
 
-    #[cfg(feature = "legacy")]
     Repair(#[command(flatten)] RepairArgs),
 
     /// Dump various API data
@@ -86,7 +85,7 @@ struct GameCommon {
     component: Option<Vec<String>>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Copy, Args)]
 struct DownloadParameters {
     /// Skip checking for free space
     #[arg(long)]
@@ -113,6 +112,20 @@ struct DownloadParameters {
     /// Max amount of files being processed at once
     #[arg(short = 'F', long, default_value_t = 4, global = true)]
     files: usize,
+}
+
+impl DownloadParameters {
+    fn to_downloader_settings(self) -> SophonDownloaderSettings {
+        SophonDownloaderSettings {
+            concurrent_download_streams: self.streams,
+            concurrent_files: self.files,
+            total_buffer_limit: self
+                .memory_buffer_limit
+                .map(|l| l as usize)
+                .unwrap_or(SophonDownloaderSettings::default().total_buffer_limit),
+            ..SophonDownloaderSettings::default()
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -218,8 +231,10 @@ async fn main() -> Result<(), String> {
             args.download(edition, cli_args.cache_dir, cli_args.threads)
                 .await
         }
-        #[cfg(feature = "legacy")]
-        Action::Repair(args) => args.repair(edition, cli_args.cache_dir, cli_args.threads),
+        Action::Repair(args) => {
+            args.repair(edition, cli_args.cache_dir, cli_args.threads)
+                .await
+        }
         #[cfg(feature = "legacy")]
         Action::Update(args) => args.update(edition, cli_args.cache_dir, cli_args.threads),
     }
