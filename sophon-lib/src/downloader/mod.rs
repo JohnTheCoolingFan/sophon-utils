@@ -2,7 +2,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering::Relaxed},
     },
 };
 
@@ -21,6 +21,7 @@ mod settings;
 
 use asset::AssetDownload;
 pub use error::DownloadError;
+pub use repair::RepairProgress;
 pub use settings::{FilterFn, SophonDownloaderSettings, SortFn};
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,16 +103,16 @@ impl SophonDownloader {
             let msg = match signal {
                 Signal::ChunkDownload(bytes) => Message::DownloadProgress {
                     total: total_bytes,
-                    progress: total_bytes_downloaded.fetch_add(bytes, Ordering::SeqCst) + bytes,
+                    progress: total_bytes_downloaded.fetch_add(bytes, Relaxed) + bytes,
                 },
                 Signal::FileDownload => Message::DownloadProgressFiles {
                     total: total_files,
-                    progress: total_files_downloaded.fetch_add(1, Ordering::SeqCst) + 1,
+                    progress: total_files_downloaded.fetch_add(1, Relaxed) + 1,
                 },
                 Signal::DownloadRevert(bytes) => Message::DownloadProgress {
                     total: total_bytes,
                     progress: total_bytes_downloaded
-                        .fetch_sub(bytes, Ordering::SeqCst)
+                        .fetch_sub(bytes, Relaxed)
                         .saturating_sub(bytes),
                 },
             };
