@@ -23,6 +23,8 @@ pub mod utils;
 
 pub mod downloader;
 
+pub mod version_detect;
+
 const DEFAULT_CHUNK_RETRIES: u8 = 4;
 
 pub fn client_builder() -> ClientBuilder {
