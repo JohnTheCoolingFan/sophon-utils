@@ -21,7 +21,7 @@ mod settings;
 
 use asset::AssetDownload;
 pub use error::DownloadError;
-pub use repair::RepairProgress;
+pub use repair::{CheckReport, RepairProgress};
 pub use settings::{FilterFn, SophonDownloaderSettings, SortFn};
 
 #[derive(Debug, Clone, Serialize)]

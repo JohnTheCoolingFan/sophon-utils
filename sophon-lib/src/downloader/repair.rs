@@ -30,11 +30,9 @@ impl SophonDownloader {
         self: Arc<Self>,
         game_dir: PathBuf,
         verification_level: VerificationLevel,
-        progress: Box<dyn Fn(RepairProgress) + Send + Sync>,
+        reporter: Box<dyn Fn(RepairProgress) + Send + Sync>,
     ) -> Result<CheckReport, DownloadError> {
-        let total = self.manifest.assets.len() as u32;
-        let checked_counter = AtomicU32::new(0);
-        let passed_counter = AtomicU32::new(0);
+        let counter = ProgressCounter::new(self.manifest.assets.len() as u32);
         let results = futures::stream::iter(self.manifest.assets.iter().map(|asset| {
             let asset_name = asset.asset_name.clone();
             let file_path = game_dir.join(&asset.asset_name);
@@ -54,17 +52,11 @@ impl SophonDownloader {
         .buffer_unordered(self.settings.concurrent_files)
         // progress reporting
         .inspect(|res| {
-            let checked = checked_counter.fetch_add(1, Relaxed) + 1;
-            let passed = match res {
-                Ok(None) => passed_counter.fetch_add(1, Relaxed) + 1,
-                _ => passed_counter.load(Relaxed),
+            let progress = match res {
+                Ok(None) => counter.file_passed(),
+                _ => counter.file_failed(),
             };
-            (progress)(RepairProgress {
-                total,
-                checked,
-                passed,
-                repaired: 0,
-            });
+            (reporter)(progress);
         });
 
         let assets = results
@@ -72,17 +64,90 @@ impl SophonDownloader {
             .try_collect::<HashMap<_, _>>()
             .await?;
 
-        Ok(CheckReport { assets })
+        let stats = counter.progress();
+
+        Ok(CheckReport { assets, stats })
+    }
+
+    pub async fn repair(
+        self: Arc<Self>,
+        game_dir: PathBuf,
+        verification_level: VerificationLevel,
+        reporter: Box<dyn Fn(RepairProgress) + Send + Sync>,
+    ) -> Result<CheckReport, DownloadError> {
+        let counter = ProgressCounter::new(self.manifest.assets.len() as u32);
+
+        // result of a file repair is:
+        // Result<Option<Result<[what was wrong], [Error that caused the repair]>>, [Error during
+        // check]>
+
+        todo!()
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct CheckReport {
     pub assets: HashMap<String, FileCheckReport>,
+    pub stats: RepairProgress,
 }
 
 impl CheckReport {
     pub fn passed(&self) -> bool {
         self.assets.is_empty()
+    }
+}
+
+#[derive(Debug)]
+struct ProgressCounter {
+    total: u32,
+    checked: AtomicU32,
+    passed: AtomicU32,
+    repaired: AtomicU32,
+}
+
+impl ProgressCounter {
+    fn new(total: u32) -> Self {
+        Self {
+            total,
+            checked: AtomicU32::new(0),
+            passed: AtomicU32::new(0),
+            repaired: AtomicU32::new(0),
+        }
+    }
+
+    fn progress(&self) -> RepairProgress {
+        RepairProgress {
+            total: self.total,
+            checked: self.checked.load(Relaxed),
+            passed: self.passed.load(Relaxed),
+            repaired: self.repaired.load(Relaxed),
+        }
+    }
+
+    fn file_passed(&self) -> RepairProgress {
+        RepairProgress {
+            total: self.total,
+            checked: self.checked.fetch_add(1, Relaxed) + 1,
+            passed: self.passed.fetch_add(1, Relaxed) + 1,
+            repaired: self.repaired.load(Relaxed),
+        }
+    }
+
+    fn file_repaired(&self) -> RepairProgress {
+        RepairProgress {
+            total: self.total,
+            checked: self.checked.fetch_add(1, Relaxed) + 1,
+            passed: self.passed.load(Relaxed),
+            repaired: self.repaired.fetch_add(1, Relaxed) + 1,
+        }
+    }
+
+    fn file_failed(&self) -> RepairProgress {
+        RepairProgress {
+            total: self.total,
+            checked: self.checked.fetch_add(1, Relaxed) + 1,
+            passed: self.passed.load(Relaxed),
+            repaired: self.repaired.load(Relaxed),
+        }
     }
 }

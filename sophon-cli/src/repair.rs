@@ -1,8 +1,11 @@
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 use clap::Args;
 use sophon_lib::{
-    GameEdition, api::ApiContext, client_builder, downloader::SophonDownloaderSettings, reqwest,
+    GameEdition,
+    api::ApiContext,
+    client_builder,
+    downloader::{CheckReport, RepairProgress},
 };
 
 use super::{DownloadParameters, GameCommon};
@@ -135,16 +138,49 @@ impl RepairArgs {
                 todo!()
             };
 
-            if let Err(why) = res {
-                output.abort_msg(&format!(
-                    "Failed to repair component `{}`: {why:?}",
-                    matching_field
-                ));
-            } else if !output.is_finished() {
-                output.print_msg(&format!(
-                    "Component `{}`: not all files passed the check",
-                    matching_field
-                ));
+            match res {
+                Err(err) => {
+                    if self.dry_run {
+                        output.abort_msg(&format!(
+                            "Failed to check component `{matching_field}`: {err}"
+                        ));
+                    } else {
+                        output.abort_msg(&format!(
+                            "Failed to repair component `{matching_field}`: {err}"
+                        ));
+                    }
+                }
+                Ok(CheckReport {
+                    stats:
+                        RepairProgress {
+                            total,
+                            passed,
+                            checked,
+                            repaired,
+                        },
+                    ..
+                }) => {
+                    if checked < total {
+                        output.print_msg(&format!(
+                            "Component `{matching_field}` check did not complete fully"
+                        ));
+                    } else if total == passed {
+                        output.print_msg(&format!(
+                            "Component `{matching_field}` has passed the check"
+                        ));
+                    } else if total == (passed + repaired) {
+                        output.print_msg(&format!("Component `{matching_field}` repaired successfully, {repaired} broken files repaired"));
+                    } else {
+                        // anything else would come due to an error, handled above
+                        tracing::warn!(
+                            total,
+                            passed,
+                            checked,
+                            repaired,
+                            "Unexpected stats after successful repairer run"
+                        )
+                    }
+                }
             }
         }
 
