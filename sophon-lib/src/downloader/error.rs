@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use crate::utils::hashing::FailedCheck;
+
 #[derive(Debug, Error)]
 pub enum DownloadError {
     #[error("Request error: {0}")]
@@ -8,14 +10,11 @@ pub enum DownloadError {
     #[error("I/O error {0}")]
     Io(#[source] std::io::Error),
 
-    #[error("Response Size mismatch, expected {expected}, got {got}")]
-    ResponseSizeMismatch { expected: u64, got: u64 },
+    #[error("Chunk verification failed: {0}")]
+    ChunkCheckFailed(FailedCheck),
 
-    #[error("Downloaded file was invalid")]
-    FileCheckFailed,
-
-    #[error("Chunk hash mismatch")]
-    ChunkHashMismatch,
+    #[error("Downloaded file was invalid: {0}")]
+    FileCheckFailed(FailedCheck),
 }
 
 // Some parts wrap reqwest errors using [`std::io::Error::other`] so handle that here

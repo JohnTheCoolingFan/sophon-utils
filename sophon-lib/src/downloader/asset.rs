@@ -12,7 +12,7 @@ use super::{DownloadError, Signal};
 use crate::{
     VerificationLevel,
     downloader::chunk::ChunkDownload,
-    utils::{attempts::with_retries, hashing::check_file_async},
+    utils::{attempts::with_retries, hashing::check_file},
 };
 
 #[derive(Debug, Clone)]
@@ -65,7 +65,7 @@ impl AssetDownload {
                 // check if file is ok and then remove tmp file if it exists too
                 //
                 // verification level is ignored since this is an unexpected case
-                if check_file_async(&self.target_path, self.size, Some(&self.md5)).await? {
+                if check_file(&self.target_path, self.size, Some(&self.md5)).await? {
                     tracing::info!("File is already downloaded, skipping");
 
                     match std::fs::remove_file(&tmp_path) {
@@ -95,7 +95,7 @@ impl AssetDownload {
                 // check if tmp file is ok
                 //
                 // verification level is ignored since this is an unexpected case
-                if check_file_async(&tmp_path, self.size, Some(&self.md5)).await? {
+                if check_file(&tmp_path, self.size, Some(&self.md5)).await? {
                     tracing::info!(
                         "Temporary file is already downloaded and passes checks, skipping download"
                     );
@@ -111,17 +111,14 @@ impl AssetDownload {
 
         self.download_into(tmp_file, signal_sink).await?;
 
-        let is_valid = if self.verification.verify_size() {
-            self.check_tmp(self.verification.verify_hash()).await?
+        if let Some(verify_fail) = self
+            .verification
+            .check_file(&tmp_path, self.size, &self.md5)
+            .await?
+        {
+            return Err(DownloadError::FileCheckFailed(verify_fail));
         } else {
-            // Skip all checks entirely if no verification is requested
-            true
-        };
-
-        if is_valid {
             tokio::fs::rename(&tmp_path, self.target_path).await?
-        } else {
-            return Err(DownloadError::FileCheckFailed);
         }
 
         Ok(())
@@ -201,11 +198,5 @@ impl AssetDownload {
         drop(file);
 
         Ok(())
-    }
-
-    async fn check_tmp(&self, check_hash: bool) -> std::io::Result<bool> {
-        let tmp_path = self.temp_path();
-
-        check_file_async(&tmp_path, self.size, check_hash.then_some(&self.md5)).await
     }
 }

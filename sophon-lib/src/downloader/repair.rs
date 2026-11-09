@@ -14,7 +14,7 @@ use serde::Serialize;
 use crate::{
     VerificationLevel,
     downloader::{DownloadError, SophonDownloader},
-    utils::hashing::{FileCheckReport, check_file_async_report},
+    utils::hashing::{FailedCheck, check_file_async_report},
 };
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -36,13 +36,12 @@ impl SophonDownloader {
         let results = futures::stream::iter(self.manifest.assets.iter().map(|asset| {
             let asset_name = asset.asset_name.clone();
             let file_path = game_dir.join(&asset.asset_name);
-            let expected_size = verification_level.verify_size().then_some(asset.asset_size);
-            let expected_hash = verification_level
-                .verify_hash()
-                .then(|| asset.asset_hash_md5.clone());
+            let expected_size = asset.asset_size;
+            let expected_hash = asset.asset_hash_md5.clone();
 
             async move {
-                check_file_async_report(&file_path, expected_size, expected_hash.as_deref())
+                verification_level
+                    .check_file(&file_path, expected_size, &expected_hash)
                     // Result<Option<FileCheckReport>> -> Result<Option<(String, FileCheckReport)>>
                     .map(|res| res.map(|report| report.map(|report| (asset_name, report))))
                     .await
@@ -87,7 +86,7 @@ impl SophonDownloader {
 
 #[derive(Debug, Clone)]
 pub struct CheckReport {
-    pub assets: HashMap<String, FileCheckReport>,
+    pub assets: HashMap<String, FailedCheck>,
     pub stats: RepairProgress,
 }
 

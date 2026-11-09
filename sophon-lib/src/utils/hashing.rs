@@ -1,7 +1,9 @@
 use std::{
+    borrow::Borrow,
+    fmt::Display,
     fs::File,
     io::{BufReader, Read, Seek, SeekFrom},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use base16ct::HexDisplay;
@@ -9,16 +11,50 @@ use digest_io::IoWrapper;
 use md5::{Digest, Md5};
 use tracing::Level;
 
+use crate::VerificationLevel;
+
 pub fn md5_hash_str(data: &[u8]) -> String {
     let digest = Md5::digest(data);
     format!("{:x}", HexDisplay(&digest))
 }
 
-#[allow(dead_code)]
-pub fn bytes_check_md5(data: &[u8], expected_hash: &str) -> bool {
-    let computed_hash = md5_hash_str(data);
+pub async fn bytes_md5<B>(data: B) -> String
+where
+    B: Borrow<[u8]> + Send + Sync + 'static,
+{
+    tokio::task::spawn_blocking(move || md5_hash_str(data.borrow()))
+        .await
+        .expect("hashing panicked")
+}
 
-    expected_hash == computed_hash
+pub async fn check_bytes<B>(
+    data: B,
+    expected_size: Option<u64>,
+    expected_hash: Option<&str>,
+) -> Option<FailedCheck>
+where
+    B: Borrow<[u8]> + Send + Sync + 'static,
+{
+    if let Some(expected_size) = expected_size {
+        if data.borrow().len() as u64 != expected_size {
+            return Some(FailedCheck::WrongSize {
+                expected: expected_size,
+                got: data.borrow().len() as u64,
+            });
+        }
+    }
+
+    if let Some(expected_hash) = expected_hash {
+        let data_md5 = bytes_md5(data).await;
+        if !data_md5.eq_ignore_ascii_case(expected_hash) {
+            return Some(FailedCheck::WrongHash {
+                expected: expected_hash.to_owned().into_boxed_str(),
+                got: data_md5.into_boxed_str(),
+            });
+        }
+    }
+
+    None
 }
 
 // MD5 hash calculation without reading the whole file contents into RAM
@@ -32,7 +68,13 @@ pub fn file_md5_hash_str(file_path: impl AsRef<Path>) -> std::io::Result<String>
     Ok(format!("{:x}", HexDisplay(&hash)))
 }
 
-pub fn check_file(
+pub async fn file_md5(file_path: PathBuf) -> std::io::Result<String> {
+    tokio::task::spawn_blocking(|| file_md5_hash_str(file_path))
+        .await
+        .expect("hashing panicked")
+}
+
+pub fn check_file_sync(
     file_path: impl AsRef<Path>,
     expected_size: u64,
     expected_md5: &str,
@@ -52,7 +94,7 @@ pub fn check_file(
     Ok(file_md5 == expected_md5)
 }
 
-pub async fn check_file_async(
+pub async fn check_file(
     file_path: &Path,
     expected_size: u64,
     expected_md5: Option<&str>,
@@ -71,10 +113,10 @@ pub async fn check_file_async_report(
     path: &Path,
     expected_size: Option<u64>,
     expected_hash: Option<&str>,
-) -> std::io::Result<Option<FileCheckReport>> {
+) -> std::io::Result<Option<FailedCheck>> {
     let metadata = match tokio::fs::metadata(path).await {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Some(FileCheckReport::Missing));
+            return Ok(Some(FailedCheck::Missing));
         }
         Err(err) => return Err(err),
         Ok(meta) => meta,
@@ -83,7 +125,7 @@ pub async fn check_file_async_report(
     if let Some(expected_size) = expected_size {
         let file_size = metadata.len();
         if file_size != expected_size {
-            return Ok(Some(FileCheckReport::WrongSize {
+            return Ok(Some(FailedCheck::WrongSize {
                 expected: expected_size,
                 got: file_size,
             }));
@@ -91,14 +133,10 @@ pub async fn check_file_async_report(
     }
 
     if let Some(expected_hash) = expected_hash {
-        let file_path_owned = path.to_owned();
-        let file_hash =
-            tokio::task::spawn_blocking(move || crate::file_md5_hash_str(file_path_owned))
-                .await
-                .expect("hashing panicked")?;
+        let file_hash = file_md5(path.to_owned()).await?;
 
-        if expected_hash != file_hash.as_str() {
-            return Ok(Some(FileCheckReport::WrongHash {
+        if !expected_hash.eq_ignore_ascii_case(&file_hash) {
+            return Ok(Some(FailedCheck::WrongHash {
                 expected: expected_hash.to_owned().into_boxed_str(),
                 got: file_hash.into_boxed_str(),
             }));
@@ -108,14 +146,59 @@ pub async fn check_file_async_report(
     Ok(None)
 }
 
+impl VerificationLevel {
+    /// Performs the check using [`check_file_async_report`] while only doing the checks requested
+    pub async fn check_file(
+        self,
+        path: &Path,
+        expected_size: u64,
+        expected_hash: &str,
+    ) -> std::io::Result<Option<FailedCheck>> {
+        check_file_async_report(
+            path,
+            self.verify_size().then_some(expected_size),
+            self.verify_hash().then_some(expected_hash),
+        )
+        .await
+    }
+
+    pub async fn check_bytes<B>(
+        self,
+        data: B,
+        expected_size: u64,
+        expected_hash: &str,
+    ) -> Option<FailedCheck>
+    where
+        B: Borrow<[u8]> + Send + Sync + 'static,
+    {
+        check_bytes(
+            data,
+            self.verify_size().then_some(expected_size),
+            self.verify_hash().then_some(expected_hash),
+        )
+        .await
+    }
+}
+
 #[derive(Debug, Clone)]
-pub enum FileCheckReport {
-    /// Asset is missing
+pub enum FailedCheck {
     Missing,
-    /// Asset has the wrong size
     WrongSize { expected: u64, got: u64 },
-    /// Asset has the right size, but wrong hash
     WrongHash { expected: Box<str>, got: Box<str> },
+}
+
+impl Display for FailedCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => f.write_str("file is missing"),
+            Self::WrongSize { expected, got } => {
+                write!(f, "size mismatch, expected {expected}, got {got}")
+            }
+            Self::WrongHash { expected, got } => {
+                write!(f, "hash mismatch, expected {expected}, got {got}")
+            }
+        }
+    }
 }
 
 pub fn file_region_hash_md5(file: &mut File, offset: u64, length: u64) -> std::io::Result<String> {

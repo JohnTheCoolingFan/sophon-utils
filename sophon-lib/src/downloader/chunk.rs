@@ -7,9 +7,9 @@ use tokio_util::either::Either;
 use tracing::{Instrument, Level};
 
 use crate::{
-    downloader::{DownloadError, SizeAndHash, SophonDownloader},
-    protos::SophonManifestAssetChunk,
-    utils::{attempts::with_retries, hashing::md5_hash_str},
+    downloader::{DownloadError, SizeAndHash, SophonDownloader}, protos::SophonManifestAssetChunk, utils::{
+        attempts::with_retries, hashing::{FailedCheck},
+    },
 };
 
 impl SophonManifestAssetChunk {
@@ -76,27 +76,23 @@ impl ChunkDownload {
     async fn try_download(self) -> Result<ChunkBody, DownloadError> {
         let client = self.downloader.client.clone();
         let verification = self.downloader.settings.chunk_verification;
-        let Self {
-            url,
-            decompressed,
-            compressed,
-            ..
-        } = self;
 
-        let download_span = tracing::error_span!("ChunkDownload::download", url);
+        let download_span = tracing::error_span!("ChunkDownload::try_download", url=self.url);
 
         tokio::spawn(
             async move {
-                let response = client.get(url).send().await?.error_for_status()?;
-                let expected_size = compressed.as_ref().unwrap_or(&decompressed).size;
+                let response = client.get(&self.url).send().await?.error_for_status()?;
+                let expected_size = self.download_size();
 
                 if verification.verify_size() {
                     if let Some(content_length) = response.content_length() {
                         if content_length != expected_size {
-                            return Err(DownloadError::ResponseSizeMismatch {
-                                expected: expected_size,
-                                got: content_length,
-                            });
+                            return Err(DownloadError::ChunkCheckFailed(
+                                FailedCheck::WrongSize {
+                                    expected: expected_size,
+                                    got: content_length,
+                                },
+                            ));
                         }
                     } else {
                         tracing::warn!("No content length on the request!");
@@ -105,35 +101,11 @@ impl ChunkDownload {
 
                 let chunk_body = response.bytes().await?;
 
-                if verification.verify_size() {
-                    let content_length = chunk_body.len() as u64;
-                    if content_length != expected_size {
-                        return Err(DownloadError::ResponseSizeMismatch {
-                            expected: expected_size,
-                            got: content_length,
-                        });
-                    }
+                if let Some(check_fail) = verification.check_bytes(chunk_body.clone(), expected_size, self.download_hash()).await {
+                    return Err(DownloadError::ChunkCheckFailed(check_fail));
                 }
 
-                if verification.verify_hash() {
-                    // from Bytes doc comment:
-                    // > A cheaply cloneable
-                    let body_clone = chunk_body.clone();
-                    let chunk_hash = tokio::task::spawn_blocking(move || md5_hash_str(&body_clone))
-                        .await
-                        .expect("hashing panicked");
-                    let expected_hash = &compressed.as_ref().unwrap_or(&decompressed).md5;
-                    if expected_hash.eq_ignore_ascii_case(&chunk_hash) {
-                        tracing::error!(
-                            expected = expected_hash,
-                            got = chunk_hash,
-                            "Chunk hash mismatch"
-                        );
-                        return Err(DownloadError::ChunkHashMismatch);
-                    }
-                }
-
-                if compressed.is_some() {
+                if self.compressed.is_some() {
                     Ok(Either::Right(BufReader::new(ZstdDecoder::new(
                         Cursor::new(chunk_body),
                     ))))

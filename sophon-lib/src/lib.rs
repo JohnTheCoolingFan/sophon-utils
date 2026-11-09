@@ -1,15 +1,9 @@
-use std::{
-    convert::Infallible, num::NonZeroUsize, os::unix::fs::PermissionsExt, path::Path,
-    time::Duration,
-};
+use std::{num::NonZeroUsize, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
 pub use error::SophonError;
-use futures::{FutureExt, Sink, SinkExt};
 pub use game_edition::GameEdition;
 pub use reqwest;
 use reqwest::{Client, ClientBuilder};
-
-use crate::utils::hashing::{check_file, file_md5_hash_str};
 
 pub mod api;
 pub mod error;
@@ -24,8 +18,6 @@ pub mod utils;
 pub mod downloader;
 
 pub mod version_detect;
-
-const DEFAULT_CHUNK_RETRIES: u8 = 4;
 
 pub fn client_builder() -> ClientBuilder {
     // Taken from sophon-tools 0.2 branch
@@ -46,26 +38,6 @@ pub fn prettify_bytes(bytes: u64) -> String {
         format!("{:.2} KB", bytes as f64 / 1024.0)
     } else {
         format!("{:.2} B", bytes)
-    }
-}
-
-fn finalize_file(file: &Path, target: &Path, size: u64, hash: &str) -> Result<(), SophonError> {
-    if check_file(file, size, hash)? {
-        tracing::debug!(
-            result = ?file,
-            destination = ?target,
-            "File hash check passed, copying into final destination"
-        );
-        ensure_parent(target)?;
-        add_user_write_permission_to_file(target)?;
-        std::fs::copy(file, target)?;
-        Ok(())
-    } else {
-        Err(SophonError::FileHashMismatch {
-            path: file.to_owned(),
-            expected: hash.to_owned(),
-            got: file_md5_hash_str(file)?,
-        })
     }
 }
 

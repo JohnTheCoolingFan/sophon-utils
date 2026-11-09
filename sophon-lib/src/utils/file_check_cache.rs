@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::hashing::check_file;
+use super::hashing::check_file_sync;
 
 #[derive(Debug)]
 pub(crate) struct FileCheckCache {
@@ -46,7 +46,7 @@ impl FileCheckCache {
                 return check_res;
             }
         }
-        let check_res = check_file(file_path, expected_size, expected_md5).unwrap_or(false);
+        let check_res = check_file_sync(file_path, expected_size, expected_md5).unwrap_or(false);
         let mtime = std::fs::metadata(file_path)
             .map(|m| m.mtime())
             .unwrap_or(i64::MIN);
