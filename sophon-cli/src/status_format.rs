@@ -206,32 +206,22 @@ impl StatusFormatStateful {
     pub fn updater_repair<'a>(
         self,
         matching_field: String,
-        total_download: u64,
+        total_files: u64,
     ) -> impl Fn(sophon_lib::downloader::RepairProgress) + Clone + 'a {
-        let download_style =
-                ProgressStyle::default_bar()
-                .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta})")
-                .expect("Template should be valid");
         let file_check_style = ProgressStyle::default_bar()
             .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {pos}/{len} {percent}%")
             .expect("Template should be valid");
 
         if let StatusFormatStateInner::ProgressBar(pb) = &self.0 {
             pb.reset();
-            pb.set_length(total_download);
-            pb.set_style(download_style.clone());
+            pb.set_length(total_files);
+            pb.set_style(file_check_style.clone());
             pb.enable_steady_tick(Duration::from_secs_f32(0.25));
         }
 
         move |msg| match &self.0 {
             StatusFormatStateInner::ProgressBar(progress_bar) => {
-                Self::repair_msg_progerssbar(
-                    progress_bar,
-                    msg,
-                    &matching_field,
-                    &download_style,
-                    &file_check_style,
-                );
+                Self::repair_msg_progerssbar(progress_bar, msg, &matching_field, &file_check_style);
             }
             StatusFormatStateInner::NdJson => NdJsonMessage::repmsg(msg).print(),
         }
@@ -241,18 +231,21 @@ impl StatusFormatStateful {
         progress_bar: &ProgressBar,
         msg: sophon_lib::downloader::RepairProgress,
         matching_field: &str,
-        download_style: &ProgressStyle,
         file_check_style: &ProgressStyle,
     ) {
         let RepairProgress {
             checked,
             passed,
             repaired,
-            ..
+            total,
         } = msg;
 
         progress_bar.set_position(checked as u64);
         progress_bar.set_message(format!("{passed} passed, {repaired} repaired"));
+
+        if passed == total {
+            progress_bar.finish();
+        }
     }
 
     #[cfg(feature = "legacy")]

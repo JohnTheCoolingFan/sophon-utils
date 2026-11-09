@@ -108,13 +108,13 @@ impl RepairArgs {
                 .into_iter()
                 .filter(|download_info| components.contains(&download_info.matching_field))
         }) {
-            let total_download = download_info.value.stats.compressed_size;
+            let total_files = download_info.value.stats.file_count;
 
             let matching_field = download_info.value.matching_field.clone();
 
             let updater = output
                 .clone()
-                .updater_repair(matching_field.clone(), total_download);
+                .updater_repair(matching_field.clone(), total_files);
 
             let downloader = self
                 .extra
