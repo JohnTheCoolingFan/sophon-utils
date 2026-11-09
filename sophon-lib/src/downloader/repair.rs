@@ -4,7 +4,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicU16, Ordering::Relaxed},
+        atomic::{AtomicU32, Ordering::Relaxed},
     },
 };
 
@@ -19,10 +19,10 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct RepairProgress {
-    pub total: u16,
-    pub checked: u16,
-    pub passed: u16,
-    pub repaired: u16,
+    pub total: u32,
+    pub checked: u32,
+    pub passed: u32,
+    pub repaired: u32,
 }
 
 impl SophonDownloader {
@@ -32,11 +32,9 @@ impl SophonDownloader {
         verification_level: VerificationLevel,
         progress: Box<dyn Fn(RepairProgress) + Send + Sync>,
     ) -> Result<CheckReport, DownloadError> {
-        // there is no way a manifest has over 65535 files
-        // surely
-        let total = self.manifest.assets.len() as u16;
-        let checked_counter = AtomicU16::new(0);
-        let passed_counter = AtomicU16::new(0);
+        let total = self.manifest.assets.len() as u32;
+        let checked_counter = AtomicU32::new(0);
+        let passed_counter = AtomicU32::new(0);
         let results = futures::stream::iter(self.manifest.assets.iter().map(|asset| {
             let asset_name = asset.asset_name.clone();
             let file_path = game_dir.join(&asset.asset_name);
