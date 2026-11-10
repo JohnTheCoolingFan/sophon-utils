@@ -9,6 +9,7 @@ use std::{
 use base16ct::HexDisplay;
 use digest_io::IoWrapper;
 use md5::{Digest, Md5};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tracing::Level;
 
 use crate::VerificationLevel;
@@ -144,6 +145,27 @@ pub async fn check_file_async_report(
     }
 
     Ok(None)
+}
+
+pub async fn check_file_region(
+    file: &mut tokio::fs::File,
+    offset: u64,
+    size: u64,
+    expected_md5: &str,
+) -> std::io::Result<Option<FailedCheck>> {
+    let mut buf = vec![0u8; size as usize];
+    file.seek(SeekFrom::Start(offset)).await?;
+    file.read_exact(&mut buf).await?;
+    let region_md5 = bytes_md5(buf).await;
+
+    if !region_md5.eq_ignore_ascii_case(expected_md5) {
+        Ok(Some(FailedCheck::WrongHash {
+            expected: expected_md5.to_owned().into_boxed_str(),
+            got: region_md5.into_boxed_str(),
+        }))
+    } else {
+        Ok(None)
+    }
 }
 
 impl VerificationLevel {

@@ -19,7 +19,6 @@ mod error;
 mod repair;
 mod settings;
 
-use asset::AssetDownload;
 pub use error::DownloadError;
 pub use repair::{CheckReport, RepairProgress};
 pub use settings::{FilterFn, SophonDownloaderSettings, SortFn};
@@ -31,7 +30,7 @@ pub enum Message {
 }
 
 #[derive(Debug, Clone)]
-enum Signal {
+pub(crate) enum Signal {
     ChunkDownload(u64),
     FileDownload,
     // if during a file write there occurs an I/O error, subtract the already written and reported
@@ -57,29 +56,13 @@ impl SophonDownloader {
         game_dir: PathBuf,
         message_sink: Box<dyn Fn(Message) + Send + Sync>,
     ) -> Result<(), DownloadError> {
-        let chunk_download_base = self.chunk_download_base();
-
-        let is_compressed = self.download_info.chunk_download.compression == 1;
-
         let signal_sink = self.signal_receiver(message_sink);
 
         let mut files_stream = futures::stream::iter(self.manifest.assets.iter())
             .map(|asset| {
-                let target_path = game_dir.join(&asset.asset_name);
-                let chunks = asset
-                    .asset_chunks
-                    .iter()
-                    .map(|chunk| chunk.chunk_download(&self, &chunk_download_base, is_compressed))
-                    .collect();
-                let asset = AssetDownload {
-                    target_path,
-                    chunks,
-                    size: asset.asset_size,
-                    md5: asset.asset_hash_md5.clone(),
-                    verification: self.settings.file_verification,
-                };
+                let asset_dl = asset.asset_download(&self, &game_dir);
 
-                asset.download(self.settings.file_retries, signal_sink.clone())
+                asset_dl.download(self.settings.file_retries, signal_sink.clone())
             })
             .buffered(self.settings.concurrent_files);
 
@@ -122,12 +105,8 @@ impl SophonDownloader {
         signal_receiver
     }
 
-    fn chunk_download_base(&self) -> String {
-        format!(
-            "{}{}",
-            self.download_info.chunk_download.url_prefix,
-            self.download_info.chunk_download.url_suffix
-        )
+    pub(crate) fn is_compressed(&self) -> bool {
+        self.download_info.chunk_download.compression == 1
     }
 }
 

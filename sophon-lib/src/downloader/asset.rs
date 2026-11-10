@@ -1,4 +1,8 @@
-use std::{io::SeekFrom, path::PathBuf, sync::Arc};
+use std::{
+    io::SeekFrom,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use futures::{StreamExt, stream::FuturesOrdered};
 use tokio::{
@@ -11,9 +15,33 @@ use tracing::Level;
 use super::{DownloadError, Signal};
 use crate::{
     VerificationLevel,
-    downloader::chunk::ChunkDownload,
+    downloader::{SophonDownloader, chunk::ChunkDownload},
+    protos::SophonManifestAssetProperty,
     utils::{attempts::with_retries, hashing::check_file},
 };
+
+impl SophonManifestAssetProperty {
+    pub(crate) fn asset_download(
+        &self,
+        downloader: &Arc<SophonDownloader>,
+        game_dir: &Path,
+    ) -> AssetDownload {
+        let target_path = game_dir.join(&self.asset_name);
+        let chunks = self
+            .asset_chunks
+            .iter()
+            .map(|chunk| chunk.chunk_download(downloader))
+            .collect();
+
+        AssetDownload {
+            target_path,
+            chunks,
+            size: self.asset_size,
+            md5: self.asset_hash_md5.clone(),
+            verification: downloader.settings.file_verification,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct AssetDownload {
@@ -54,7 +82,7 @@ impl AssetDownload {
         res
     }
 
-    async fn try_download(
+    pub(crate) async fn try_download(
         self,
         signal_sink: Arc<dyn Fn(Signal) + Send + Sync>,
     ) -> Result<(), DownloadError> {

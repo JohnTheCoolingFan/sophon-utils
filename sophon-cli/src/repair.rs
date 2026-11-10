@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use clap::Args;
 use sophon_lib::{
@@ -119,23 +119,22 @@ impl RepairArgs {
                 .clone()
                 .updater_repair(matching_field.clone(), total_files);
 
-            let downloader = self
-                .extra
-                .to_downloader_settings()
+            let settings = self.extra.to_downloader_settings();
+            let downloader = settings
                 .build(download_info)
                 .await
                 .expect("Manifest download failed");
 
             let res = if self.dry_run {
                 downloader
-                    .check(
-                        self.game.game_dir.clone(),
-                        sophon_lib::VerificationLevel::SizeAndHash,
-                        Box::new(updater),
-                    )
+                    .check(self.game.game_dir.clone(), Box::new(updater))
                     .await
+                    .map(Some)
             } else {
-                todo!()
+                downloader
+                    .repair(self.game.game_dir.clone(), Arc::new(updater))
+                    .await
+                    .map(|_| None)
             };
 
             match res {
@@ -150,7 +149,10 @@ impl RepairArgs {
                         ));
                     }
                 }
-                Ok(CheckReport {
+                Ok(None) => {
+                    output.print_msg(&format!("Finished repairing `{matching_field}`"));
+                }
+                Ok(Some(CheckReport {
                     stats:
                         RepairProgress {
                             total,
@@ -159,7 +161,7 @@ impl RepairArgs {
                             repaired,
                         },
                     ..
-                }) => {
+                })) => {
                     if checked < total {
                         output.print_msg(&format!(
                             "Component `{matching_field}` check did not complete fully"

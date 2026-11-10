@@ -7,19 +7,17 @@ use tokio_util::either::Either;
 use tracing::{Instrument, Level};
 
 use crate::{
-    downloader::{DownloadError, SizeAndHash, SophonDownloader}, protos::SophonManifestAssetChunk, utils::{
-        attempts::with_retries, hashing::{FailedCheck},
-    },
+    downloader::{DownloadError, SizeAndHash, SophonDownloader},
+    protos::SophonManifestAssetChunk,
+    utils::{attempts::with_retries, hashing::FailedCheck},
 };
 
 impl SophonManifestAssetChunk {
-    pub(crate) fn chunk_download(
-        &self,
-        downloader: &Arc<SophonDownloader>,
-        url_base: &str,
-        is_compressed: bool,
-    ) -> ChunkDownload {
-        let chunk_url = format!("{url_base}/{}", self.chunk_name);
+    pub(crate) fn chunk_download(&self, downloader: &Arc<SophonDownloader>) -> ChunkDownload {
+        let chunk_url = downloader
+            .download_info
+            .chunk_download
+            .download_url(&self.chunk_name);
         ChunkDownload {
             downloader: downloader.clone(),
             url: chunk_url,
@@ -28,7 +26,7 @@ impl SophonManifestAssetChunk {
                 size: self.chunk_size_decompressed,
                 md5: self.chunk_decompressed_hash_md5.clone(),
             },
-            compressed: is_compressed.then(|| SizeAndHash {
+            compressed: downloader.is_compressed().then(|| SizeAndHash {
                 size: self.chunk_size,
                 md5: self.chunk_compressed_hash_md5.clone(),
             }),
@@ -77,7 +75,7 @@ impl ChunkDownload {
         let client = self.downloader.client.clone();
         let verification = self.downloader.settings.chunk_verification;
 
-        let download_span = tracing::error_span!("ChunkDownload::try_download", url=self.url);
+        let download_span = tracing::error_span!("ChunkDownload::try_download", url = self.url);
 
         tokio::spawn(
             async move {
@@ -87,12 +85,10 @@ impl ChunkDownload {
                 if verification.verify_size() {
                     if let Some(content_length) = response.content_length() {
                         if content_length != expected_size {
-                            return Err(DownloadError::ChunkCheckFailed(
-                                FailedCheck::WrongSize {
-                                    expected: expected_size,
-                                    got: content_length,
-                                },
-                            ));
+                            return Err(DownloadError::ChunkCheckFailed(FailedCheck::WrongSize {
+                                expected: expected_size,
+                                got: content_length,
+                            }));
                         }
                     } else {
                         tracing::warn!("No content length on the request!");
@@ -101,7 +97,10 @@ impl ChunkDownload {
 
                 let chunk_body = response.bytes().await?;
 
-                if let Some(check_fail) = verification.check_bytes(chunk_body.clone(), expected_size, self.download_hash()).await {
+                if let Some(check_fail) = verification
+                    .check_bytes(chunk_body.clone(), expected_size, self.download_hash())
+                    .await
+                {
                     return Err(DownloadError::ChunkCheckFailed(check_fail));
                 }
 
