@@ -63,12 +63,12 @@ impl SophonDownloader {
 
         let signal_sink = self.signal_receiver(message_sink);
 
-        let mut files_stream = futures::stream::iter(self.manifest.assets.iter().cloned())
+        let mut files_stream = futures::stream::iter(self.manifest.assets.iter())
             .map(|asset| {
                 let target_path = game_dir.join(&asset.asset_name);
                 let chunks = asset
                     .asset_chunks
-                    .into_iter()
+                    .iter()
                     .map(|chunk| chunk.chunk_download(&self, &chunk_download_base, is_compressed))
                     .collect();
                 let asset = AssetDownload {
