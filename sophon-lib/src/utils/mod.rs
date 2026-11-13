@@ -1,15 +1,9 @@
 pub mod attempts;
-pub(crate) mod file_check_cache;
 pub mod hashing;
 pub(crate) mod hdiff_newfile;
 #[cfg(feature = "vendored-hpatchz")]
-#[cfg(feature = "legacy")]
 pub mod hpatchz;
 #[cfg(feature = "paimon")]
 pub mod paimon;
 pub(crate) mod read_reporter;
-pub(crate) mod read_take_region;
-pub mod semaphore;
-pub(crate) mod size_limited_queue;
-pub mod updater_clonebox;
 pub mod version;

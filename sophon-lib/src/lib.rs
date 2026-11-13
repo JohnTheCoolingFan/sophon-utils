@@ -8,11 +8,7 @@ use reqwest::{Client, ClientBuilder};
 pub mod api;
 pub mod error;
 pub mod game_edition;
-#[cfg(feature = "legacy")]
-pub mod installer;
 pub mod protos;
-#[cfg(feature = "legacy")]
-pub mod updater;
 pub mod utils;
 
 pub mod downloader;

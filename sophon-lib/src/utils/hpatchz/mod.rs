@@ -9,13 +9,13 @@ use std::{
 
 use interprocess::os::unix::fifo_file::create_fifo;
 use rand::{RngExt, distr::Alphanumeric, rng};
+use tracing::Level;
 
-use crate::{
-    updater::{PatchFnArgs, PatchLocation},
-    utils::read_take_region::ReadTakeRegion,
-};
+use crate::utils::read_take_region::ReadTakeRegion;
 
-const HPATCHZ_BINARY: &[u8] = include_bytes!("../../external/hpatchz/hpatchz");
+mod platform;
+
+use platform::HPATCHZ_BINARY;
 const HPATCHZ_MD5: &str = env!("HPATCHZ_MD5");
 
 /// Save the hpatchz binary to disk if this is run for the first time. Otherwise, just return the
@@ -37,11 +37,16 @@ fn save_executable_to(path: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o775))
 }
 
-/// Try to apply hdiff patch
-#[tracing::instrument(level = "debug")]
-pub fn patch(args: PatchFnArgs) -> std::io::Result<()> {
-    tracing::debug!("Applying hdiff patch");
+#[derive(Debug, Clone)]
+pub struct PatchArgs {
+    input: PathBuf,
+    output: PathBuf,
+    patch: PathBuf,
+}
 
+/// Try to apply hdiff patch
+#[tracing::instrument(level = Level::ERROR, err)]
+pub fn patch(args: &PatchArgs) -> std::io::Result<()> {
     let hpatchz = hpatchz_fs_binary()?;
 
     let patch_file_path = match args.patch {
@@ -72,9 +77,9 @@ pub fn patch(args: PatchFnArgs) -> std::io::Result<()> {
 
     let child = Command::new(hpatchz)
         .arg("-f")
-        .arg(args.src_file.as_os_str())
-        .arg(patch_file_path.as_os_str())
-        .arg(args.out_file.as_os_str())
+        .arg(args.input.as_os_str())
+        .arg(args.patch.as_os_str())
+        .arg(args.output.as_os_str())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .stdin(std::process::Stdio::piped())
@@ -116,12 +121,14 @@ pub fn patch(args: PatchFnArgs) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&patch_file_path);
     }
 
-    if String::from_utf8_lossy(output.stdout.as_slice()).contains("patch ok!") {
+    if output
+        .stdout
+        .array_windows::<9>()
+        .any(|window| window == b"patch ok!")
+    {
         Ok(())
     } else {
         let err = String::from_utf8_lossy(&output.stderr);
-
-        tracing::error!("Failed to apply hdiff patch: {err}");
 
         Err(Error::other(format!("Failed to apply hdiff patch: {err}")))
     }

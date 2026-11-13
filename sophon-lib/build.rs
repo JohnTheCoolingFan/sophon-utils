@@ -1,13 +1,13 @@
+include!("src/utils/hpatchz/platform.rs");
+
 fn main() {
     #[cfg(feature = "vendored-hpatchz")]
     {
         use base16ct::HexDisplay;
         use md5::{Digest, Md5};
 
-        println!("cargo::rerun-if-changed=external/hpatchz/hpatchz");
-        let hpatchz_data =
-            std::fs::read("external/hpatchz/hpatchz").expect("Failed to read hpatchz binary");
-        let digest = Md5::digest(&hpatchz_data);
+        println!("cargo::rerun-if-changed={HPATCHZ_PATH}");
+        let digest = Md5::digest(&HPATCHZ_BINARY);
         let hpatchz_md5 = HexDisplay(digest.as_ref());
         println!("cargo::rustc-env=HPATCHZ_MD5={hpatchz_md5:x}");
     }

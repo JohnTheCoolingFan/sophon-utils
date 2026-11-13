@@ -11,9 +11,6 @@ vendored-hpatchz = []
 paimon = ["dep:paimon"]
 extra-logs = []
 
-# does nothing and exists purely to turn off the old impls
-legacy = []
-
 [dependencies]
 reqwest = { version = "0.13", features = ["blocking", "h2", "http2", "json", "socks", "gzip", "stream", "default-tls"], default-features = false }
 
