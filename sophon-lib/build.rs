@@ -7,7 +7,7 @@ fn main() {
         use md5::{Digest, Md5};
 
         println!("cargo::rerun-if-changed={HPATCHZ_PATH}");
-        let digest = Md5::digest(&HPATCHZ_BINARY);
+        let digest = Md5::digest(HPATCHZ_BINARY);
         let hpatchz_md5 = HexDisplay(digest.as_ref());
         println!("cargo::rustc-env=HPATCHZ_MD5={hpatchz_md5:x}");
     }

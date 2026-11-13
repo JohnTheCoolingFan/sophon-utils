@@ -1,17 +1,6 @@
-use std::{
-    fs::{File, OpenOptions},
-    io::{Error, Write},
-    os::unix::prelude::PermissionsExt,
-    path::{Path, PathBuf},
-    process::Command,
-    sync::Once,
-};
+use std::path::{Path, PathBuf};
 
-use interprocess::os::unix::fifo_file::create_fifo;
-use rand::{RngExt, distr::Alphanumeric, rng};
-use tracing::Level;
-
-use crate::utils::read_take_region::ReadTakeRegion;
+use tokio::{process::Command, sync::OnceCell};
 
 mod platform;
 
@@ -20,21 +9,26 @@ const HPATCHZ_MD5: &str = env!("HPATCHZ_MD5");
 
 /// Save the hpatchz binary to disk if this is run for the first time. Otherwise, just return the
 /// path
-fn hpatchz_fs_binary() -> std::io::Result<PathBuf> {
-    static FLAG: Once = Once::new();
+async fn hpatchz_fs_binary() -> std::io::Result<&'static Path> {
+    static FLAG: OnceCell<PathBuf> = OnceCell::const_new();
 
-    let path = std::env::temp_dir().join(format!("hpatchz-{}", HPATCHZ_MD5));
-
-    let mut res = Ok(());
-
-    FLAG.call_once(|| res = save_executable_to(&path));
-
-    res.map(|_| path)
+    FLAG.get_or_try_init(|| async move {
+        let path = std::env::temp_dir().join(format!("hpatchz-{}", HPATCHZ_MD5));
+        save_executable_to(&path).await?;
+        Ok(path)
+    })
+    .await
+    .map(PathBuf::as_path)
 }
 
-fn save_executable_to(path: &Path) -> std::io::Result<()> {
-    std::fs::write(path, HPATCHZ_BINARY)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o775))
+async fn save_executable_to(path: &Path) -> std::io::Result<()> {
+    tokio::fs::write(path, HPATCHZ_BINARY).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o775)).await?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -45,35 +39,9 @@ pub struct PatchArgs {
 }
 
 /// Try to apply hdiff patch
-#[tracing::instrument(level = Level::ERROR, err)]
-pub fn patch(args: &PatchArgs) -> std::io::Result<()> {
-    let hpatchz = hpatchz_fs_binary()?;
-
-    let patch_file_path = match args.patch {
-        PatchLocation::Filesystem(path) => path.clone(),
-        #[allow(
-            unreachable_code,
-            reason = "Intentionally left like this, for potential future implementation when hpatchz can read from named pipes"
-        )]
-        PatchLocation::Memory(_) | PatchLocation::FilesystemRegion { .. } => {
-            return Err(std::io::Error::other(
-                "hpatchz cannot use piped files, convert and save as a file",
-            ));
-            let pipe_path = PathBuf::from(format!(
-                "/tmp/patch-{}.pipe",
-                rng()
-                    .sample_iter(&Alphanumeric)
-                    .map(|c| c as char)
-                    .take(16)
-                    .collect::<String>()
-            ));
-
-            create_fifo(&pipe_path, 0o600)
-                .inspect_err(|err| tracing::error!("Error creating named pipe: {err}"))?;
-
-            pipe_path
-        }
-    };
+#[tracing::instrument(err)]
+pub async fn patch(args: &PatchArgs) -> std::io::Result<()> {
+    let hpatchz = hpatchz_fs_binary().await?;
 
     let child = Command::new(hpatchz)
         .arg("-f")
@@ -82,54 +50,25 @@ pub fn patch(args: &PatchArgs) -> std::io::Result<()> {
         .arg(args.output.as_os_str())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .stdin(std::process::Stdio::piped())
+        .stdin(std::process::Stdio::null())
         .spawn()?;
 
-    // this is a no-op due to conversion before call in updater and return with error earlier
-    if matches!(
-        args.patch,
-        PatchLocation::Memory(_) | PatchLocation::FilesystemRegion { .. }
-    ) {
-        let mut patch_pipe = OpenOptions::new()
-            .write(true)
-            .open(&patch_file_path)
-            .inspect_err(|err| tracing::error!("Error opening named pipe for writing: {err}"))?;
-        match args.patch {
-            PatchLocation::Filesystem(_) => {}
-            PatchLocation::Memory(data) => {
-                patch_pipe.write_all(data)?;
-            }
-            PatchLocation::FilesystemRegion {
-                combined_path,
-                offset,
-                length,
-            } => {
-                let combined_file = File::open(combined_path)?;
-                let mut region =
-                    combined_file.take_region(std::io::SeekFrom::Start(*offset), *length)?;
-                std::io::copy(&mut region, &mut patch_pipe)?;
-            }
-        }
-    }
+    let output = child.wait_with_output().await?;
 
-    let output = child.wait_with_output()?;
-
-    if matches!(
-        args.patch,
-        PatchLocation::Memory(_) | PatchLocation::FilesystemRegion { .. }
-    ) {
-        let _ = std::fs::remove_file(&patch_file_path);
-    }
+    // todo: sharing patches (keep the random salt?)
+    let _ = tokio::fs::remove_file(&args.patch).await;
 
     if output
         .stdout
-        .array_windows::<9>()
+        .array_windows::<_>()
         .any(|window| window == b"patch ok!")
     {
         Ok(())
     } else {
         let err = String::from_utf8_lossy(&output.stderr);
 
-        Err(Error::other(format!("Failed to apply hdiff patch: {err}")))
+        Err(std::io::Error::other(format!(
+            "Failed to apply hdiff patch: {err}"
+        )))
     }
 }

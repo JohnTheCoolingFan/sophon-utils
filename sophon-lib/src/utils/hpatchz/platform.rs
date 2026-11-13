@@ -3,6 +3,7 @@
 macro_rules! hpatchz_at {
     ($path:literal) => {
         pub(crate) const HPATCHZ_BINARY: &[u8] = include_bytes!($path);
+        #[allow(unused, reason = "used in build.rs")]
         pub(crate) const HPATCHZ_PATH: &str = $path;
     };
 }
