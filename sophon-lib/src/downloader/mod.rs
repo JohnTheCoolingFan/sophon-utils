@@ -1,14 +1,7 @@
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering::Relaxed},
-    },
-};
+use std::{path::PathBuf, sync::Arc};
 
 use futures::prelude::*;
 use reqwest::Client;
-use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::{api::schemas::sophon_manifests::SophonDownloadInfo, protos::SophonManifestProto};
@@ -16,27 +9,15 @@ use crate::{api::schemas::sophon_manifests::SophonDownloadInfo, protos::SophonMa
 mod asset;
 mod chunk;
 mod error;
+mod progress;
 mod repair;
 mod settings;
 
 pub use error::DownloadError;
+pub use progress::Message;
+use progress::ProgressCounter;
 pub use repair::{CheckReport, RepairProgress};
-pub use settings::{FilterFn, SophonDownloaderSettings, SortFn};
-
-#[derive(Debug, Clone, Serialize)]
-pub enum Message {
-    DownloadProgress { total: u64, progress: u64 },
-    DownloadProgressFiles { total: u64, progress: u64 },
-}
-
-#[derive(Debug, Clone)]
-pub(crate) enum Signal {
-    ChunkDownload(u64),
-    FileDownload,
-    // if during a file write there occurs an I/O error, subtract the already written and reported
-    // amount from download total
-    DownloadRevert(u64),
-}
+pub use settings::SophonDownloaderSettings;
 
 // I know technially all fields implement Clone, but this is not supposed to be cloned a lot, wrap
 // in an Arc instead
@@ -54,15 +35,19 @@ impl SophonDownloader {
     pub async fn download(
         self: Arc<Self>,
         game_dir: PathBuf,
-        message_sink: Box<dyn Fn(Message) + Send + Sync>,
+        message_sink: Arc<dyn Fn(Message) + Send + Sync>,
     ) -> Result<(), DownloadError> {
-        let signal_sink = self.signal_receiver(message_sink);
+        let counter = ProgressCounter::new(
+            message_sink,
+            self.download_info.stats.compressed_size,
+            self.download_info.stats.file_count,
+        );
 
         let mut files_stream = futures::stream::iter(self.manifest.assets.iter())
             .map(|asset| {
                 let asset_dl = asset.asset_download(&self, &game_dir);
 
-                asset_dl.download(self.settings.file_retries, signal_sink.clone())
+                asset_dl.download(self.settings.file_retries, counter.clone())
             })
             .buffered(self.settings.concurrent_files);
 
@@ -71,38 +56,6 @@ impl SophonDownloader {
         }
 
         Ok(())
-    }
-
-    fn signal_receiver(
-        &self,
-        message_sink: Box<dyn Fn(Message) + Send + Sync>,
-    ) -> Arc<dyn Fn(Signal) + Send + Sync> {
-        let total_bytes = self.download_info.stats.compressed_size;
-        let total_files = self.download_info.stats.file_count;
-        let total_bytes_downloaded = AtomicU64::new(0);
-        let total_files_downloaded = AtomicU64::new(0);
-
-        let signal_receiver: Arc<dyn Fn(Signal) + Send + Sync> = Arc::new(move |signal: Signal| {
-            let msg = match signal {
-                Signal::ChunkDownload(bytes) => Message::DownloadProgress {
-                    total: total_bytes,
-                    progress: total_bytes_downloaded.fetch_add(bytes, Relaxed) + bytes,
-                },
-                Signal::FileDownload => Message::DownloadProgressFiles {
-                    total: total_files,
-                    progress: total_files_downloaded.fetch_add(1, Relaxed) + 1,
-                },
-                Signal::DownloadRevert(bytes) => Message::DownloadProgress {
-                    total: total_bytes,
-                    progress: total_bytes_downloaded
-                        .fetch_sub(bytes, Relaxed)
-                        .saturating_sub(bytes),
-                },
-            };
-            (message_sink)(msg)
-        });
-
-        signal_receiver
     }
 
     pub(crate) fn is_compressed(&self) -> bool {

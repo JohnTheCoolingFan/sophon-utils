@@ -5,6 +5,8 @@ use tokio::{process::Command, sync::OnceCell};
 mod platform;
 
 use platform::HPATCHZ_BINARY;
+
+use crate::updater::PatchArgs;
 const HPATCHZ_MD5: &str = env!("HPATCHZ_MD5");
 
 /// Save the hpatchz binary to disk if this is run for the first time. Otherwise, just return the
@@ -31,16 +33,9 @@ async fn save_executable_to(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone)]
-pub struct PatchArgs {
-    input: PathBuf,
-    output: PathBuf,
-    patch: PathBuf,
-}
-
 /// Try to apply hdiff patch
 #[tracing::instrument(err)]
-pub async fn patch(args: &PatchArgs) -> std::io::Result<()> {
+pub async fn patch(args: PatchArgs) -> std::io::Result<()> {
     let hpatchz = hpatchz_fs_binary().await?;
 
     let child = Command::new(hpatchz)

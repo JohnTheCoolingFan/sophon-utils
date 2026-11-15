@@ -125,7 +125,7 @@ impl AssetDownload {
             None => return Ok(None),
             Some(FailedCheck::Missing) => {
                 return self
-                    .try_download(Arc::new(drop))
+                    .try_download(super::progress::ProgressCounter::new_ignore())
                     .await
                     .map(|_| Some(FailedCheck::Missing));
             }

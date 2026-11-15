@@ -1,12 +1,7 @@
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Arc};
 
 use clap::Args;
-use sophon_lib::{
-    GameEdition,
-    api::ApiContext,
-    downloader::SophonDownloaderSettings,
-    reqwest::{self},
-};
+use sophon_lib::{GameEdition, api::ApiContext};
 
 use super::GameCommon;
 use crate::{CustomPackageInfo, DownloadParameters, StatusFormat};
@@ -113,7 +108,7 @@ impl DownloadArgs {
 
             let res = if !self.extra.preload_pretend {
                 downloader
-                    .download(self.game.game_dir.clone(), Box::new(updater))
+                    .download(self.game.game_dir.clone(), Arc::new(updater))
                     .await
             } else {
                 todo!()

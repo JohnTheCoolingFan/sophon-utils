@@ -4,14 +4,11 @@ use reqwest::Client;
 use tokio::sync::Semaphore;
 
 use crate::{
-    VerificationLevel,
+    FilterFn, SortFn, VerificationLevel,
     api::{ApiContextWrapper, ApiError, schemas::sophon_manifests::SophonDownloadInfo},
     downloader::SophonDownloader,
     protos::SophonManifestProto,
 };
-
-pub type SortFn = Box<dyn Fn(&str, &str) -> std::cmp::Ordering + Send + Sync>;
-pub type FilterFn = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
 pub struct SophonDownloaderSettings {
     /// How many downloads are allowed to be done in parallel
@@ -87,10 +84,8 @@ impl std::fmt::Debug for SophonDownloaderSettings {
             .field("file_retries", &self.file_retries)
             .field("chunk_verification", &self.chunk_verification)
             .field("file_verification", &self.file_verification)
-            .field("asset_sort", &"<omitted>")
-            .field("asset_filter", &"<omitted>")
             .field("total_buffer_limit", &self.total_buffer_limit)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

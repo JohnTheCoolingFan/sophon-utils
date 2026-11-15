@@ -12,10 +12,10 @@ use tokio::{
 use tokio_util::either::Either;
 use tracing::Level;
 
-use super::{DownloadError, Signal};
+use super::DownloadError;
 use crate::{
     VerificationLevel,
-    downloader::{SophonDownloader, chunk::ChunkDownload},
+    downloader::{SophonDownloader, chunk::ChunkDownload, progress::ProgressCounter},
     protos::SophonManifestAssetProperty,
     utils::{attempts::with_retries, hashing::check_file},
 };
@@ -57,11 +57,11 @@ impl AssetDownload {
         self.target_path.with_added_extension("tmp")
     }
 
-    #[tracing::instrument(level = Level::ERROR, err, skip(self, retries_count, signal_sink), fields(file = ?self.target_path))]
+    #[tracing::instrument(level = Level::ERROR, err, skip(self, retries_count, counter), fields(file = ?self.target_path))]
     pub(crate) async fn download(
         self,
         retries_count: usize,
-        signal_sink: Arc<dyn Fn(Signal) + Send + Sync>,
+        counter: ProgressCounter,
     ) -> Result<(), DownloadError> {
         let parent_dir = self
             .target_path
@@ -69,23 +69,16 @@ impl AssetDownload {
             .expect("self.target_path cannot be a path that terminates in a root or prefix or be an empty string");
         tokio::fs::create_dir_all(&parent_dir).await?;
 
-        let res = with_retries(
-            || self.clone().try_download(signal_sink.clone()),
-            retries_count,
-        )
-        .await;
+        let res = with_retries(|| self.clone().try_download(counter.clone()), retries_count).await;
 
         if res.is_ok() {
-            (signal_sink)(Signal::FileDownload)
+            counter.file_downloaded();
         }
 
         res
     }
 
-    pub(crate) async fn try_download(
-        self,
-        signal_sink: Arc<dyn Fn(Signal) + Send + Sync>,
-    ) -> Result<(), DownloadError> {
+    pub(crate) async fn try_download(self, counter: ProgressCounter) -> Result<(), DownloadError> {
         let tmp_path = self.temp_path();
 
         match self.target_path.try_exists() {
@@ -105,8 +98,8 @@ impl AssetDownload {
                     }
 
                     let total_size = self.chunks.iter().map(|chunk| chunk.download_size()).sum();
-                    (signal_sink)(Signal::ChunkDownload(total_size));
-                    (signal_sink)(Signal::FileDownload);
+
+                    counter.chunk_downloaded(total_size);
 
                     return Ok(());
                 } else {
@@ -137,7 +130,7 @@ impl AssetDownload {
             Err(err) => return Err(err.into()),
         };
 
-        self.download_into(tmp_file, signal_sink).await?;
+        self.download_into(tmp_file, counter).await?;
 
         if let Some(verify_fail) = self
             .verification
@@ -155,7 +148,7 @@ impl AssetDownload {
     async fn download_into(
         &self,
         mut file: File,
-        signal_sink: Arc<dyn Fn(Signal) + Send + Sync>,
+        counter: ProgressCounter,
     ) -> Result<(), DownloadError> {
         file.set_len(self.size).await?;
 
@@ -208,10 +201,10 @@ impl AssetDownload {
                         written += amt;
                         let chunk_size = chunk.download_size();
                         downloaded += chunk_size;
-                        (signal_sink)(Signal::ChunkDownload(chunk_size))
+                        counter.chunk_downloaded(chunk_size);
                     }
                     Err(err) => {
-                        (signal_sink)(Signal::DownloadRevert(downloaded));
+                        counter.chunk_revert(downloaded);
                         return Err(DownloadError::from(err));
                     }
                 }
