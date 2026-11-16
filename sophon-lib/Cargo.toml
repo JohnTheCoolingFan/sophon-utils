@@ -12,14 +12,11 @@ paimon = ["dep:paimon"]
 extra-logs = []
 
 [dependencies]
-reqwest = { version = "0.13", features = ["blocking", "h2", "http2", "json", "socks", "gzip", "stream", "default-tls"], default-features = false }
+reqwest = { version = "0.13", features = ["h2", "http2", "json", "socks", "gzip", "default-tls"], default-features = false }
 
 tokio = { version = "1.54.1", features = ["fs", "io-util", "sync"] }
 tokio-util = { version = "0.7.20", features = ["compat"] }
 futures = { version = "0.3.34", features = ["cfg-target-has-atomic"] }
-
-crossbeam-channel = "0.5.15"
-interprocess = "2.4.0"
 
 serde = { version = "1.0.219", features = ["derive"] }
 serde_with = "3.24.0"
