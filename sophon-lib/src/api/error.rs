@@ -28,10 +28,8 @@ pub enum ApiError {
 
 impl From<reqwest::Error> for ApiError {
     fn from(error: reqwest::Error) -> Self {
-        if error.is_decode() {
-            if Self::reqwest_json(&error).is_some() {
-                return Self::RequestJson(error);
-            }
+        if error.is_decode() && Self::reqwest_json(&error).is_some() {
+            return Self::RequestJson(error);
         }
 
         Self::Request(error)
@@ -42,8 +40,7 @@ impl ApiError {
     fn reqwest_json(rqw_error: &reqwest::Error) -> Option<&serde_json::Error> {
         rqw_error
             .source()
-            .map(|soruce| soruce.downcast_ref::<serde_json::Error>())
-            .flatten()
+            .and_then(|soruce| soruce.downcast_ref::<serde_json::Error>())
     }
 
     fn json_error(&self) -> Option<&serde_json::Error> {
