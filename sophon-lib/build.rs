@@ -12,6 +12,7 @@ fn main() {
         println!("cargo::rustc-env=HPATCHZ_MD5={hpatchz_md5:x}");
     }
     prost_build::Config::new()
+        .btree_map(["."])
         .message_attribute(
             ".",
             "#[derive(serde::Serialize)] #[serde(rename_all=\"snake_case\")]",
