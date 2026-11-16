@@ -62,9 +62,3 @@ impl SophonDownloader {
         self.download_info.chunk_download.compression == 1
     }
 }
-
-#[derive(Debug, Clone)]
-pub struct SizeAndHash {
-    pub size: u64,
-    pub md5: String,
-}

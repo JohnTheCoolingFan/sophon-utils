@@ -71,11 +71,7 @@ impl AssetDownload {
 
         let res = with_retries(|| self.clone().try_download(counter.clone()), retries_count).await;
 
-        if res.is_ok() {
-            counter.file_downloaded();
-        }
-
-        res
+        res.inspect(|_| counter.file_downloaded())
     }
 
     pub(crate) async fn try_download(self, counter: ProgressCounter) -> Result<(), DownloadError> {

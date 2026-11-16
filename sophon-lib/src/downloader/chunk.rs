@@ -7,7 +7,8 @@ use tokio_util::either::Either;
 use tracing::{Instrument, Level};
 
 use crate::{
-    downloader::{DownloadError, SizeAndHash, SophonDownloader},
+    SizeAndHash,
+    downloader::{DownloadError, SophonDownloader},
     protos::SophonManifestAssetChunk,
     utils::{attempts::with_retries, hashing::FailedCheck},
 };
@@ -91,7 +92,7 @@ impl ChunkDownload {
                             }));
                         }
                     } else {
-                        tracing::warn!("No content length on the request!");
+                        tracing::warn!("No content length on the response!");
                     }
                 }
 

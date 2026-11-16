@@ -39,6 +39,7 @@ impl ProgressCounter {
         Self { callback, progress }
     }
 
+    /// A counter that just ignores any updates
     pub(crate) fn new_ignore() -> Self {
         Self::new(Arc::new(drop), 0, 0)
     }

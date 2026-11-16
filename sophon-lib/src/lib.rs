@@ -121,3 +121,9 @@ impl VerificationLevel {
         }
     }
 }
+
+#[derive(Debug, Clone)]
+pub struct SizeAndHash {
+    pub size: u64,
+    pub md5: String,
+}
