@@ -114,7 +114,7 @@ impl AssetDownload {
                 // verification level is ignored since this is an unexpected case
                 if check_file(&tmp_path, self.size, Some(&self.md5)).await? {
                     tracing::info!(
-                        "Temporary file is already downloaded and passes checks, skipping download"
+                        "Temporary file is already downloaded and passed the check, skipping download"
                     );
                     tokio::fs::rename(&tmp_path, &self.target_path).await?;
 
