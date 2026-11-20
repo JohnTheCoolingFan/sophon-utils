@@ -6,10 +6,9 @@ use tokio::sync::Semaphore;
 
 use crate::{
     FilterFn, SortFn, VerificationLevel,
-    api::{ApiContextWrapper, ApiError, schemas::sophon_manifests::SophonDownloadInfo},
-    downloader::SophonDownloader,
-    protos::SophonManifestProto,
-    updater::PatchArgs,
+    api::{ApiContextWrapper, ApiError, schemas::sophon_diff::SophonDiff},
+    protos::SophonPatchProto,
+    updater::{PatchArgs, SophonUpdater},
 };
 
 pub type PatchFn = Arc<dyn Fn(PatchArgs) -> BoxFuture<'static, std::io::Result<()>> + Send + Sync>;
@@ -34,7 +33,7 @@ pub struct SophonUpdaterSettings {
     /// How many times a file can be retried if an error happens during writing.
     /// If all retries return an error, the downloader returns with the last error.
     ///
-    /// Default value: 2
+    /// Default value: 5
     pub file_retries: usize,
 
     /// Verification of files before the patching starts
@@ -42,19 +41,29 @@ pub struct SophonUpdaterSettings {
     /// Default: [size](VerificationLevel::SizeOnly)
     pub pre_patch_verification: VerificationLevel,
 
-    /// Downloaded file verification level
+    /// Verification of files after patching
     ///
     /// Default: [size and hash](VerificationLevel::SizeAndHash)
     pub file_verification: VerificationLevel,
 
-    /// Function to use to sort the assets, if a specific order is desired
+    /// Whether to remove unused files before patching
+    ///
+    /// Default: true
+    pub remove_unused: bool,
+
+    /// Unused file verification level, to prevent removing wrong files accidentally
+    ///
+    /// Default: [none](VerificationLevel::None)
+    pub unused_verification: VerificationLevel,
+
+    /// Function to use to sort the patched and deleted assets, if a specific order is desired
     ///
     /// See also: [`Vec::sort_unstable_by`](slice::sort_unstable_by)
     ///
     /// Default: None
     pub asset_sort: Option<SortFn>,
 
-    /// Function to determine which assets to patch
+    /// Function to determine which assets to patch and delete
     ///
     /// See also: [`Vec::retain`]
     ///
@@ -65,7 +74,8 @@ pub struct SophonUpdaterSettings {
     ///
     /// If no provider is configured and this is unset, the updater build will fail.
     ///
-    /// Default: whatever is available (features `paimon` or `vendored-hpatchz`)
+    /// Default: whatever is available (features `vendored-hpatchz` or `paimon`, tried in that
+    /// order)
     pub patcher: Option<PatchFn>,
 
     /// Total downloaded chunk buffer limit, in bytes. If it is less than the biggest chunk in the
@@ -88,6 +98,8 @@ impl std::fmt::Debug for SophonUpdaterSettings {
             .field("file_retries", &self.file_retries)
             .field("pre_patch_verification", &self.pre_patch_verification)
             .field("file_verification", &self.file_verification)
+            .field("remove_unused", &self.remove_unused)
+            .field("unused_verification", &self.unused_verification)
             .field("total_buffer_limit", &self.total_buffer_limit)
             .finish_non_exhaustive()
     }
@@ -112,13 +124,83 @@ impl Default for SophonUpdaterSettings {
             concurrent_download_streams: 64,
             concurrent_files: 8,
             download_retries: 5,
-            file_retries: 2,
+            file_retries: 5,
             pre_patch_verification: VerificationLevel::SizeOnly,
             file_verification: VerificationLevel::SizeAndHash,
             asset_sort: None,
             asset_filter: None,
             patcher,
+            remove_unused: true,
+            unused_verification: VerificationLevel::None,
             total_buffer_limit: 512 * 1024 * 1024,
         }
+    }
+}
+
+impl SophonUpdaterSettings {
+    /// Fetch the manifest and build the [`SophonUpdater`]
+    pub async fn build(
+        self,
+        diff: ApiContextWrapper<'_, SophonDiff>,
+    ) -> Result<Arc<SophonUpdater>, ApiError> {
+        let manifest = diff.as_ref().patch_manifest().await?.value;
+        let client = diff.ctx.client.clone();
+        let diff = diff.value;
+
+        Ok(self.build_with_manifest(client, diff, manifest))
+    }
+
+    /// A version of [`Self::build`] which requires you to fetch the things yourself
+    pub fn build_with_manifest(
+        self,
+        client: Client,
+        diff: SophonDiff,
+        mut manifest: SophonPatchProto,
+    ) -> Arc<SophonUpdater> {
+        if let Some(filter_fn) = &self.asset_filter {
+            manifest
+                .patch_assets
+                .retain(|asset| (filter_fn)(&asset.asset_name));
+            manifest.unused_assets.values_mut().for_each(|unused| {
+                unused
+                    .assets
+                    .retain(|unused_asset| (filter_fn)(&unused_asset.file_name))
+            });
+        }
+
+        if let Some(sort_fn) = &self.asset_sort {
+            manifest.patch_assets.sort_unstable_by(|asset_a, asset_b| {
+                (sort_fn)(&asset_a.asset_name, &asset_b.asset_name)
+            });
+            manifest.unused_assets.values_mut().for_each(|unused| {
+                unused.assets.sort_unstable_by(|unused_a, unused_b| {
+                    (sort_fn)(&unused_a.file_name, &unused_b.file_name)
+                })
+            });
+        }
+
+        let download_semaphore = Arc::new(Semaphore::new(self.concurrent_download_streams));
+
+        let minimum_buffer_limit = manifest
+            .patch_assets
+            .iter()
+            .flat_map(|asset| asset.asset_patch_chunks.values())
+            .map(|chunk| chunk.patch_length)
+            .max()
+            .expect("This patch is literally a nothingburger")
+            as usize;
+
+        let buffer_semaphore = Arc::new(Semaphore::new(
+            Semaphore::MAX_PERMITS.min(minimum_buffer_limit.max(self.total_buffer_limit)),
+        ));
+
+        Arc::new(SophonUpdater {
+            settings: self,
+            client,
+            diff,
+            patch_manifest: manifest,
+            download_semaphore,
+            buffer_semaphore,
+        })
     }
 }

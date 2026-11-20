@@ -1,0 +1,279 @@
+use std::{
+    collections::BTreeMap,
+    io::Cursor,
+    ops::ControlFlow,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use tracing::Level;
+
+use crate::{
+    SizeAndHash, VerificationLevel,
+    protos::{SophonPatchAssetChunk, SophonPatchAssetProperty},
+    updater::{
+        PatchArgs, PatchFn, SophonUpdater, UpdateError, patch::PatchDownload,
+        progress::ProgressCounter,
+    },
+    utils::{
+        attempts::with_retries,
+        hashing::{check_file, file_md5},
+        hdiff_newfile::try_new_file_hdiff,
+    },
+};
+
+impl SophonPatchAssetProperty {
+    /// Returns [`None`] if there are no patches for the asset
+    pub(crate) fn asset_patch(
+        &self,
+        updater: &Arc<SophonUpdater>,
+        patcher: &PatchFn,
+        game_dir: &Path,
+    ) -> Option<AssetPatch> {
+        if self.asset_patch_chunks.is_empty() {
+            return None;
+        }
+
+        let target_path = game_dir.join(&self.asset_name);
+        let patches = self
+            .asset_patch_chunks
+            .iter()
+            .map(|(ver_from, patch)| (ver_from.clone(), patch.patch_option(updater, game_dir)))
+            .collect::<BTreeMap<_, _>>();
+
+        Some(AssetPatch {
+            patches,
+            patcher: patcher.clone(),
+            target_path,
+            size: self.asset_size,
+            md5: self.asset_hash_md5.clone(),
+            verification: updater.settings.file_verification,
+            pre_verification: updater.settings.pre_patch_verification,
+        })
+    }
+}
+
+impl SophonPatchAssetChunk {
+    fn patch_option(&self, updater: &Arc<SophonUpdater>, game_dir: &Path) -> AssetPatchOption {
+        let original_file = if self.original_file_name.is_empty() {
+            None
+        } else {
+            Some((
+                game_dir.join(&self.original_file_name),
+                SizeAndHash {
+                    size: self.original_file_length,
+                    md5: self.original_file_md5.clone(),
+                },
+            ))
+        };
+
+        let patch_dl = self.patch_download(updater);
+
+        AssetPatchOption {
+            original_file,
+            patch_dl,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct AssetPatch {
+    /// Different options for patching from different versions (usually 2 versions back at most)
+    ///
+    /// The right one to use can be determined by checking the hash and/or size of the original
+    /// file. If there's no original file, or if the original file length and hash match, download
+    /// from the latest option. Otherwise use the length check and hash check (if length is same
+    /// but md5 is different) to select. If there's only one, just use that. If there's none, why
+    /// is this even instantiated in the first place?
+    patches: BTreeMap<String, AssetPatchOption>,
+    patcher: PatchFn,
+    target_path: PathBuf,
+    size: u64,
+    md5: String,
+    verification: VerificationLevel,
+    pre_verification: VerificationLevel,
+}
+
+impl std::fmt::Debug for AssetPatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AssetPatch")
+            .field("patches", &self.patches)
+            .field("target_path", &self.target_path)
+            .field("size", &self.size)
+            .field("md5", &self.md5)
+            .field("verification", &self.verification)
+            .field("pre_verification", &self.pre_verification)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone)]
+struct AssetPatchOption {
+    /// If there's no original file (`original_file_name == ""`), then it must be new
+    original_file: Option<(PathBuf, SizeAndHash)>,
+    patch_dl: PatchDownload,
+}
+
+impl AssetPatch {
+    fn temp_path(&self) -> PathBuf {
+        self.target_path.with_added_extension("tmp")
+    }
+
+    #[tracing::instrument(level = Level::ERROR, err, skip(self, retries_count, counter), fields(file = ?self.target_path))]
+    pub(crate) async fn patch(
+        self,
+        retries_count: usize,
+        counter: ProgressCounter,
+    ) -> Result<(), UpdateError> {
+        let parent_dir = self
+            .target_path
+            .parent()
+            .expect("self.target_path cannot be a path that terminates in a root or prefix or be an empty string");
+        tokio::fs::create_dir_all(&parent_dir).await?;
+
+        let res = with_retries(|| self.clone().try_patch(), retries_count).await;
+
+        res.inspect(|_| counter.file_patched())
+    }
+
+    pub(crate) async fn try_patch(self) -> Result<(), UpdateError> {
+        // 1. pre-patch check WITH determining which patch is needed [method implemented]
+        // 2. check tmp file [method implemented]
+        // 3. patch download [method implemented, not used]
+        // 4. determine patch application method (patch, plain newfile, hdiff newfile) (this comes
+        //    from the patch option)
+        // 5. apply patch
+        // 6. check resulting file
+        // 7. move into destination
+
+        let tmp_path = self.temp_path();
+
+        let ControlFlow::Continue(patch_option) = self.check_existing().await? else {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Ok(());
+        };
+
+        let ControlFlow::Continue(()) = self.check_tmp_exists(&tmp_path).await? else {
+            // temporary file exists and is valid
+            tokio::fs::rename(&tmp_path, &self.target_path).await?;
+            if let Some((orig_path, _)) = &patch_option.original_file
+                && orig_path != &self.target_path
+            {
+                let _ = tokio::fs::remove_file(orig_path).await;
+            }
+            return Ok(());
+        };
+
+        // no tmp file, download and patch
+        let (patch_data, buffer_permit) = patch_option.patch_dl.download().await?;
+
+        if let Some((orig_path, _)) = &patch_option.original_file {
+            let patch_tmp_path = self.target_path.with_added_extension("patch");
+            tokio::fs::write(&patch_tmp_path, &patch_data).await?;
+            drop(patch_data);
+            drop(buffer_permit);
+            let args = PatchArgs {
+                input: orig_path.clone(),
+                output: tmp_path.clone(),
+                patch: patch_tmp_path.clone(),
+            };
+            (self.patcher)(args).await?;
+            let _ = tokio::fs::remove_file(&patch_tmp_path).await;
+        } else {
+            if try_new_file_hdiff(
+                patch_data.len() as u64,
+                &mut Cursor::new(&*patch_data),
+                &tmp_path,
+            )
+            .await?
+            .is_none()
+            {
+                tokio::fs::write(&tmp_path, &patch_data).await?;
+            }
+            drop(buffer_permit);
+        }
+
+        if let Some(check_fail) = self
+            .verification
+            .check_file(&tmp_path, self.size, &self.md5)
+            .await?
+        {
+            Err(UpdateError::FileCheckFailed(check_fail))
+        } else {
+            tokio::fs::rename(&tmp_path, &self.target_path)
+                .await
+                .map_err(Into::into)
+        }
+    }
+
+    async fn check_existing(&self) -> Result<ControlFlow<(), &AssetPatchOption>, UpdateError> {
+        match self.target_path.try_exists() {
+            Ok(file_exists) => {
+                if file_exists
+                    && self
+                        .pre_verification
+                        .check_file(&self.target_path, self.size, &self.md5)
+                        .await?
+                        .is_none()
+                {
+                    tracing::info!("File does not need patching");
+                    return Ok(ControlFlow::Break(()));
+                }
+                self.find_matching_option().await.map(ControlFlow::Continue)
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    async fn check_tmp_exists(&self, tmp_path: &Path) -> Result<ControlFlow<(), ()>, UpdateError> {
+        match tmp_path.try_exists() {
+            Ok(false) => Ok(ControlFlow::Continue(())),
+            Ok(true) => {
+                if check_file(tmp_path, self.size, Some(&self.md5)).await? {
+                    tracing::info!(
+                        "Temporary file already downloaded and passed the check, skipping patching"
+                    );
+                    tokio::fs::rename(&tmp_path, &self.target_path).await?;
+
+                    Ok(ControlFlow::Break(()))
+                } else {
+                    Ok(ControlFlow::Continue(()))
+                }
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    #[tracing::instrument(ret(level = Level::DEBUG), skip(self))]
+    async fn find_matching_option(&self) -> Result<&AssetPatchOption, UpdateError> {
+        for (ver_from, option) in self.patches.iter().rev() {
+            // if no original file is required, great, just pick this and proceed
+            // if original file is requried, do a check
+            if let Some(orig_file) = &option.original_file {
+                if !orig_file.0.exists() {
+                    continue;
+                };
+
+                if self.pre_verification.verify_size()
+                    && tokio::fs::metadata(&orig_file.0).await?.size() != orig_file.1.size
+                {
+                    continue;
+                }
+
+                if self.pre_verification.verify_hash()
+                    && !file_md5(orig_file.0.clone())
+                        .await?
+                        .eq_ignore_ascii_case(&orig_file.1.md5)
+                {
+                    continue;
+                }
+            };
+
+            tracing::debug!(?option, "Can update from {ver_from}");
+            return Ok(option);
+        }
+
+        Err(UpdateError::NoPatchOption)
+    }
+}
