@@ -138,15 +138,6 @@ impl AssetPatch {
     }
 
     pub(crate) async fn try_patch(self) -> Result<(), UpdateError> {
-        // 1. pre-patch check WITH determining which patch is needed [method implemented]
-        // 2. check tmp file [method implemented]
-        // 3. patch download [method implemented, not used]
-        // 4. determine patch application method (patch, plain newfile, hdiff newfile) (this comes
-        //    from the patch option)
-        // 5. apply patch
-        // 6. check resulting file
-        // 7. move into destination
-
         let tmp_path = self.temp_path();
 
         let ControlFlow::Continue(patch_option) = self.check_existing().await? else {
@@ -165,7 +156,7 @@ impl AssetPatch {
             return Ok(());
         };
 
-        // no tmp file, download and patch
+        // no existing tmp file, download and patch
         let (patch_data, buffer_permit) = patch_option.patch_dl.download().await?;
 
         if let Some((orig_path, _)) = &patch_option.original_file {
