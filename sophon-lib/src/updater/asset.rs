@@ -178,8 +178,9 @@ impl AssetPatch {
                 output: tmp_path.clone(),
                 patch: patch_tmp_path.clone(),
             };
-            (self.patcher)(args).await?;
+            let patch_res = (self.patcher)(args).await;
             let _ = tokio::fs::remove_file(&patch_tmp_path).await;
+            patch_res?;
         } else {
             if try_new_file_hdiff(
                 patch_data.len() as u64,
