@@ -80,9 +80,9 @@ impl PatchDownload {
                             expected: expected_size,
                             got: content_length,
                         });
-                    } else {
-                        tracing::warn!("No content length on the response!")
                     }
+                } else {
+                    tracing::warn!("No content length on the response!")
                 }
 
                 let patch_body = response.bytes().await?;
