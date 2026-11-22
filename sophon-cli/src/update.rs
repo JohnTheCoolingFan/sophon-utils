@@ -1,75 +1,14 @@
-use std::{
-    path::{Path, PathBuf},
-    str::FromStr,
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc};
 
 use clap::Args;
 use sophon_lib::{
-    GameEdition, SophonError,
+    GameEdition,
     api::{ApiContext, ApiContextWrapper},
-    reqwest::{self},
-    updater::SophonPatcher,
-    utils::version::Version,
+    version_detect,
 };
 
 use super::{DownloadParameters, GameCommon};
 use crate::{CustomPackageInfo, status_format::StatusFormat};
-
-pub fn autodetect_game_ver(
-    game_folder: &Path,
-    game: &str,
-    edition: &GameEdition,
-) -> Result<Option<String>, SophonError> {
-    let client = reqwest::blocking::Client::new();
-    let api = ApiContext {
-        client,
-        edition: edition.clone(),
-    };
-
-    let game_scan_info = api.game_scan()?.value;
-    let game_configs = api.game_configs()?.value;
-
-    let game_id = game_configs
-        .launch_configs
-        .iter()
-        .find(|config| config.game.biz == game)
-        .map(|config| config.game.id.as_ref())
-        .inspect(|game_id| {
-            println!("Matched game biz to id {game_id}");
-        })
-        .unwrap_or(game);
-    let Some(filtered) = game_scan_info
-        .game_scan_info
-        .into_iter()
-        .find(|scan_info| scan_info.game_id == game_id)
-    else {
-        eprintln!("Game id `{game}` not found!");
-        return Ok(None);
-    };
-
-    let Some(exe_name) = game_configs
-        .launch_configs
-        .iter()
-        .find_map(|launch_config| {
-            (launch_config.game.id == game_id).then_some(launch_config.exe_file_name.clone())
-        })
-    else {
-        return Ok(None);
-    };
-    let exe_path = game_folder.join(exe_name);
-
-    for hash in filtered.game_exe_list {
-        if sophon_lib::file_md5_hash_str(&exe_path)
-            .map(|generated_hash| generated_hash == hash.md5)
-            .unwrap_or(false)
-        {
-            return Ok(Some(hash.version));
-        }
-    }
-
-    Ok(None)
-}
 
 #[derive(Debug, Args)]
 /// Update the game from one version to anotehr
@@ -96,7 +35,7 @@ pub struct UpdateArgs {
 }
 
 impl UpdateArgs {
-    pub fn update(
+    pub async fn update(
         mut self,
         game_edition: GameEdition,
         cache_dir: PathBuf,
@@ -111,13 +50,14 @@ impl UpdateArgs {
 
         if self.from == "auto"
             && let Some(auto_ver) =
-                autodetect_game_ver(&self.game.game_dir, &self.game.game, &game_edition)
+                version_detect::game_scan(&self.game.game_dir, &self.game.game, &game_edition)
+                    .await
                     .map_err(|e| e.to_string())
                     .inspect_err(|err| eprintln!("Error autodetecting game version: {err}"))
                     .unwrap_or(None)
         {
             output.print_msg("Autodetected {auto_ver}");
-            self.from = auto_ver;
+            self.from = auto_ver.to_string();
         };
 
         if self.from == "auto" {
@@ -128,20 +68,8 @@ impl UpdateArgs {
             self.game.component = Some(vec!["game".to_owned()]);
         };
         let components = self.game.component.as_ref().expect("was just set to Some");
-        // doing this conversion because the blocking client doesn't have these options
-        let client = reqwest::blocking::ClientBuilder::from(
-            reqwest::ClientBuilder::new()
-                .http2_adaptive_window(true)
-                .http2_keep_alive_while_idle(true)
-                .timeout(Duration::from_secs(30)),
-        )
-        .build()
-        .expect("Must be a valid configuration");
 
-        let api = ApiContext {
-            client,
-            edition: game_edition,
-        };
+        let api = ApiContext::new(game_edition);
 
         let package_info =
             if let Some(adhoc_package_info) = self.custom_package_info.assemble_adhoc() {
@@ -152,8 +80,9 @@ impl UpdateArgs {
                 }
             } else {
                 output.print_msg("Fetching update information...");
-                let branches = api.game_branches().expect("Failed to get game branches");
-                branches
+                api.game_branches()
+                    .await
+                    .expect("Failed to get game branches")
                     .as_ref()
                     .package_latest_or_version(&self.game.game, self.to.as_deref(), self.preload)
                     .expect("Failed to find game branch")
@@ -163,6 +92,7 @@ impl UpdateArgs {
         let mut diffs = package_info
             .as_ref()
             .diffs()
+            .await
             .expect("Failed to get update info");
 
         if diffs.value.tag == self.from {
@@ -178,50 +108,30 @@ impl UpdateArgs {
         output.update_info(&diffs.value)?;
 
         for update_manifest in diffs.map(|diffs| diffs.manifests.into_iter()) {
-            let total_download = update_manifest
-                .value
-                .stats
-                .iter()
-                .find(|(k, _)| **k == self.from)
-                .and_then(|(_, v)| v.compressed_size.parse::<u64>().ok())
-                .expect("Failed to find/parse download size");
-
             let matching_field = update_manifest.value.matching_field.clone();
 
-            let updater = output
-                .clone()
-                .updater_update(total_download, &matching_field);
+            let msg_sink = output.clone().updater_update();
 
-            let mut patcher = SophonPatcher::new(update_manifest.as_ref(), &cache_dir, None)
-                .expect("Failed to construct updater")
-                .with_free_space_check(!self.extra.skip_free_space_check);
-            patcher.patches_in_memory = self.extra.chunk_buffer_memory;
-            patcher.patch_queue_mem_limit = self.extra.memory_buffer_limit;
+            let settings = self.extra.to_updater_settings();
+            let updater = settings
+                .build(update_manifest)
+                .await
+                .expect("Failed to fetch manifest");
+
             let res = if !self.extra.preload_pretend {
-                patcher.update(
-                    &self.game.game_dir,
-                    Version::from_str(&self.from).expect("API must have valid version string"),
-                    thread_count,
-                    Box::new(updater),
-                )
+                updater
+                    .update(self.game.game_dir.clone(), Arc::new(msg_sink))
+                    .await
             } else {
-                patcher.pre_download(
-                    Version::from_str(&self.from).expect("API must have valid version string"),
-                    thread_count,
-                    Box::new(updater),
-                )
+                todo!("Predownload")
             };
 
             if let Err(why) = res {
                 output.abort_msg(&format!(
-                    "Failed to update component `{}`: {why:?}",
-                    update_manifest.value.matching_field
+                    "Failed to update component `{matching_field}`: {why:?}",
                 ));
             } else {
-                output.print_msg(&format!(
-                    "Done updating component `{}`",
-                    update_manifest.value.matching_field,
-                ));
+                output.print_msg(&format!("Done updating component `{matching_field}`",));
             }
         }
 

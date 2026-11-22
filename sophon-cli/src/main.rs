@@ -3,6 +3,7 @@ use std::{io::BufReader, path::PathBuf, str::FromStr};
 use clap::{Args, Parser, Subcommand, ValueHint};
 use sophon_lib::{
     GameEdition, api::schemas::package::PackageInfo, downloader::SophonDownloaderSettings,
+    updater::SophonUpdaterSettings,
 };
 use tracing_subscriber::{
     EnvFilter, Layer, filter::filter_fn, layer::SubscriberExt, util::SubscriberInitExt,
@@ -13,13 +14,11 @@ mod download;
 mod ndjson_messages;
 mod repair;
 mod status_format;
-#[cfg(feature = "legacy")]
 mod update;
 
 use api_data::{DumpFormat, DumpTarget};
 use download::DownloadArgs;
 use repair::RepairArgs;
-#[cfg(feature = "legacy")]
 use update::UpdateArgs;
 
 use crate::status_format::StatusFormat;
@@ -50,7 +49,6 @@ enum Action {
     #[command(alias = "downlaod")]
     Download(#[command(flatten)] DownloadArgs),
 
-    #[cfg(feature = "legacy")]
     Update(#[command(flatten)] UpdateArgs),
 
     Repair(#[command(flatten)] RepairArgs),
@@ -124,6 +122,20 @@ impl DownloadParameters {
                 .map(|l| l as usize)
                 .unwrap_or(SophonDownloaderSettings::default().total_buffer_limit),
             ..SophonDownloaderSettings::default()
+        }
+    }
+}
+
+impl DownloadParameters {
+    fn to_updater_settings(self) -> SophonUpdaterSettings {
+        SophonUpdaterSettings {
+            concurrent_download_streams: self.streams,
+            concurrent_files: self.files,
+            total_buffer_limit: self
+                .memory_buffer_limit
+                .map(|l| l as usize)
+                .unwrap_or(SophonUpdaterSettings::default().total_buffer_limit),
+            ..SophonUpdaterSettings::default()
         }
     }
 }
@@ -235,7 +247,9 @@ async fn main() -> Result<(), String> {
             args.repair(edition, cli_args.cache_dir, cli_args.threads)
                 .await
         }
-        #[cfg(feature = "legacy")]
-        Action::Update(args) => args.update(edition, cli_args.cache_dir, cli_args.threads),
+        Action::Update(args) => {
+            args.update(edition, cli_args.cache_dir, cli_args.threads)
+                .await
+        }
     }
 }

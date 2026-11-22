@@ -146,16 +146,12 @@ impl StatusFormatStateful {
 
     pub fn updater_download<'a>(
         self,
-        matching_field: String,
         total_download: u64,
     ) -> impl Fn(sophon_lib::downloader::Message) + Clone + Send + 'a {
         let download_style =
                 ProgressStyle::default_bar()
                 .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta})")
                 .expect("Template should be valid");
-        let file_check_style = ProgressStyle::default_bar()
-            .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {pos}/{len} {percent}%")
-            .expect("Template should be valid");
 
         if let StatusFormatStateInner::ProgressBar(pb) = &self.0 {
             pb.reset();
@@ -166,25 +162,13 @@ impl StatusFormatStateful {
 
         move |msg| match &self.0 {
             StatusFormatStateInner::ProgressBar(progress_bar) => {
-                Self::download_msg_progressbar(
-                    progress_bar,
-                    msg,
-                    &matching_field,
-                    &download_style,
-                    &file_check_style,
-                );
+                Self::download_msg_progressbar(progress_bar, msg);
             }
             StatusFormatStateInner::NdJson => NdJsonMessage::dlmsg(msg).print(),
         }
     }
 
-    fn download_msg_progressbar(
-        progress_bar: &ProgressBar,
-        msg: sophon_lib::downloader::Message,
-        matching_field: &str,
-        download_style: &ProgressStyle,
-        file_check_style: &ProgressStyle,
-    ) {
+    fn download_msg_progressbar(progress_bar: &ProgressBar, msg: sophon_lib::downloader::Message) {
         match msg {
             sophon_lib::downloader::Message::DownloadProgress { progress, .. } => {
                 let reset_eta = progress_bar.position() == 0;
@@ -193,11 +177,6 @@ impl StatusFormatStateful {
                     progress_bar.reset_elapsed();
                     progress_bar.reset_eta();
                 }
-                #[cfg(feature = "tracy")]
-                {
-                    let rate = progress_bar.per_sec();
-                    tracing_tracy::client::plot!("Downloading speed", rate);
-                }
             }
             _ => {}
         }
@@ -205,7 +184,6 @@ impl StatusFormatStateful {
 
     pub fn updater_repair<'a>(
         self,
-        matching_field: String,
         total_files: u64,
     ) -> impl Fn(sophon_lib::downloader::RepairProgress) + Clone + 'a {
         let file_check_style = ProgressStyle::default_bar()
@@ -221,7 +199,7 @@ impl StatusFormatStateful {
 
         move |msg| match &self.0 {
             StatusFormatStateInner::ProgressBar(progress_bar) => {
-                Self::repair_msg_progerssbar(progress_bar, msg, &matching_field, &file_check_style);
+                Self::repair_msg_progerssbar(progress_bar, msg);
             }
             StatusFormatStateInner::NdJson => NdJsonMessage::repmsg(msg).print(),
         }
@@ -230,8 +208,6 @@ impl StatusFormatStateful {
     fn repair_msg_progerssbar(
         progress_bar: &ProgressBar,
         msg: sophon_lib::downloader::RepairProgress,
-        matching_field: &str,
-        file_check_style: &ProgressStyle,
     ) {
         let RepairProgress {
             checked,
@@ -248,74 +224,37 @@ impl StatusFormatStateful {
         }
     }
 
-    #[cfg(feature = "legacy")]
-    pub fn updater_update<'a>(
-        self,
-        total_download: u64,
-        matching_field: &'a str,
-    ) -> impl Fn(sophon_lib::updater::Update) + Clone + 'a {
-        let download_style =
-                ProgressStyle::default_bar()
-                .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes}/{total_bytes} ({bytes_per_sec}, {eta})")
-                .expect("Template should be valid");
-        let file_check_style = ProgressStyle::default_bar()
+    pub fn updater_update<'a>(self) -> impl Fn(sophon_lib::updater::Message) + Clone + 'a {
+        let progress_bar_style = ProgressStyle::default_bar()
             .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {pos}/{len} {percent}%")
             .expect("Template should be valid");
 
         if let StatusFormatStateInner::ProgressBar(pb) = &self.0 {
             pb.reset();
-            pb.set_length(total_download);
-            pb.set_style(download_style.clone());
+            pb.set_style(progress_bar_style);
             pb.enable_steady_tick(Duration::from_secs_f32(0.25));
         }
 
         move |msg| match &self.0 {
-            StatusFormatStateInner::ProgressBar(progress_bar) => Self::update_msg_progerssbar(
-                progress_bar,
-                msg,
-                matching_field,
-                &download_style,
-                &file_check_style,
-            ),
+            StatusFormatStateInner::ProgressBar(progress_bar) => {
+                Self::update_msg_progerssbar(progress_bar, msg)
+            }
             StatusFormatStateInner::NdJson => NdJsonMessage::updmsg(msg).print(),
         }
     }
 
-    #[cfg(feature = "legacy")]
-    fn update_msg_progerssbar(
-        progress_bar: &ProgressBar,
-        msg: sophon_lib::updater::Update,
-        matching_field: &str,
-        download_style: &ProgressStyle,
-        file_check_style: &ProgressStyle,
-    ) {
+    fn update_msg_progerssbar(progress_bar: &ProgressBar, msg: sophon_lib::updater::Message) {
         match msg {
-            sophon_lib::updater::Update::DownloadingProgressBytes {
-                downloaded_bytes, ..
-            } => {
-                progress_bar.set_position(downloaded_bytes);
-                #[cfg(feature = "tracy")]
-                {
-                    let rate = progress_bar.per_sec();
-                    tracing_tracy::client::plot!("Downloading speed", rate);
-                }
+            sophon_lib::updater::Message::PatchProgress { total, progress } => {
+                progress_bar.set_message("Patching files");
+                progress_bar.set_length(total);
+                progress_bar.set_position(progress);
             }
-            sophon_lib::updater::Update::CheckingFilesStarted => {
-                progress_bar.set_message("Checking existing files");
-                progress_bar.set_style(file_check_style.clone());
+            sophon_lib::updater::Message::RemovingUnused { total, progress } => {
+                progress_bar.set_message("Removing unused files");
+                progress_bar.set_length(total);
+                progress_bar.set_position(progress);
             }
-            sophon_lib::updater::Update::DownloadingStarted(location) => {
-                progress_bar.set_message(format!("Updating game at {}", location.display()));
-                progress_bar.set_style(download_style.clone());
-                progress_bar.set_position(0);
-                progress_bar.reset_elapsed();
-            }
-            sophon_lib::updater::Update::CheckingFreeSpace(path) => {
-                progress_bar.set_message(format!("Checking free space at {}", path.display()))
-            }
-            sophon_lib::updater::Update::DownloadingFinished => progress_bar
-                .finish_with_message(format!("Finished updating component `{}`", matching_field)),
-            _ => {}
         }
     }
 }

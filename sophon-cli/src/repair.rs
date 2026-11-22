@@ -115,9 +115,7 @@ impl RepairArgs {
 
             let matching_field = download_info.value.matching_field.clone();
 
-            let updater = output
-                .clone()
-                .updater_repair(matching_field.clone(), total_files);
+            let updater = output.clone().updater_repair(total_files);
 
             let settings = self.extra.to_downloader_settings();
             let downloader = settings

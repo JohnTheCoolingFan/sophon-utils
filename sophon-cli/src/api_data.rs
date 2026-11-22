@@ -7,7 +7,7 @@ use std::{
 use clap::{Args, ValueEnum};
 use serde::Serialize;
 use sophon_lib::{
-    GameEdition, SophonError,
+    GameEdition,
     api::{ApiContext, ApiContextWrapper, ApiError, schemas::game_scan_info::ScanInfo},
     protos::{SophonManifestProto, SophonPatchProto},
 };

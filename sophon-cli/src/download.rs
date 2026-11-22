@@ -95,9 +95,7 @@ impl DownloadArgs {
 
             let matching_field = download_info.value.matching_field.clone();
 
-            let updater = output
-                .clone()
-                .updater_download(matching_field.clone(), total_download);
+            let updater = output.clone().updater_download(total_download);
 
             let downloader = self
                 .extra

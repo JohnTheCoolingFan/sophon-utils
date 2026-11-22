@@ -9,8 +9,7 @@ pub enum NdJsonMessage<'a> {
     RepairInfo(&'a sophon_lib::api::schemas::sophon_manifests::SophonDownloads),
     Repair(sophon_lib::downloader::RepairProgress),
     UpdateInfo(&'a sophon_lib::api::schemas::sophon_diff::SophonDiffs),
-    #[cfg(feature = "legacy")]
-    Update(sophon_lib::updater::Update),
+    Update(sophon_lib::updater::Message),
 }
 
 impl<'a> NdJsonMessage<'a> {
@@ -37,8 +36,7 @@ impl<'a> NdJsonMessage<'a> {
         Self::Repair(msg)
     }
 
-    #[cfg(feature = "legacy")]
-    pub fn updmsg(msg: sophon_lib::updater::Update) -> Self {
+    pub fn updmsg(msg: sophon_lib::updater::Message) -> Self {
         Self::Update(msg)
     }
 }
