@@ -159,7 +159,13 @@ impl AssetPatch {
         // no existing tmp file, download and patch
         let (patch_data, buffer_permit) = patch_option.patch_dl.download().await?;
 
-        if let Some((orig_path, _)) = &patch_option.original_file {
+        if let Some((
+            orig_path,
+            SizeAndHash {
+                size: orig_size, ..
+            },
+        )) = &patch_option.original_file
+        {
             let patch_tmp_path = self.target_path.with_added_extension("patch");
             tokio::fs::write(&patch_tmp_path, &patch_data).await?;
             drop(patch_data);
@@ -171,7 +177,33 @@ impl AssetPatch {
             };
             let patch_res = (self.patcher)(args).await;
             let _ = tokio::fs::remove_file(&patch_tmp_path).await;
-            patch_res?;
+            match patch_res {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::Other && *orig_size == self.size => {
+                    // potential bug with the "try any patch option available" approach
+                    //
+                    // if the new version is 3.3.0, and there are udpates from 3.2.0 and 3.1.0,
+                    // there will be files that only have an update from 3.1.0 but not from 3.2.0.
+                    // If updating from 3.2.0, this will pick a 3.1.0 option, which will likely
+                    // fail. however, the size check is enabled by default. The sizes do seem to
+                    // differ after patching.
+                    //
+                    // The update manifest I have checked doesn't seem to encounter this, so I will
+                    // keep it
+                    //
+                    // this bs would not be needed if the update process took an argument of version
+                    // updating from, and lose the "feature" of "autodetecting" the source version.
+                    // Which would be losing flexibility for the sake of reliability and yeah that
+                    // makes sense.
+                    //
+                    // Optionally, keep both, making source version an optional setting that skips
+                    // the determining step and puts the detection butden on the caller?..
+                    //
+                    // I am probably overthinking this.
+                    tracing::warn!("Workaround");
+                }
+                Err(err) => return Err(err.into()),
+            }
         } else {
             if try_new_file_hdiff(
                 patch_data.len() as u64,
