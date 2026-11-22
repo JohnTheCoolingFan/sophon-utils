@@ -193,9 +193,16 @@ impl AssetPatch {
         {
             Err(UpdateError::FileCheckFailed(check_fail))
         } else {
-            tokio::fs::rename(&tmp_path, &self.target_path)
-                .await
-                .map_err(Into::into)
+            tokio::fs::rename(&tmp_path, &self.target_path).await?;
+
+            // clean up if the patch is also a move
+            if let Some((orig_path, _)) = &patch_option.original_file
+                && orig_path != &self.target_path
+            {
+                let _ = tokio::fs::remove_file(orig_path).await;
+            }
+
+            Ok(())
         }
     }
 
