@@ -42,6 +42,18 @@ impl SophonPatchAssetProperty {
             .map(|(ver_from, patch)| (ver_from.clone(), patch.patch_option(updater, game_dir)))
             .collect::<BTreeMap<_, _>>();
 
+        let mut pre_verification = updater.settings.pre_patch_verification;
+
+        if patches.iter().any(|(_, patch_option)| {
+            patch_option
+                .original_file
+                .as_ref()
+                .map(|(_, SizeAndHash { size, .. })| *size == self.asset_size)
+                .unwrap_or(false)
+        }) {
+            pre_verification = VerificationLevel::SizeAndHash;
+        }
+
         Some(AssetPatch {
             patches,
             patcher: patcher.clone(),
@@ -49,7 +61,7 @@ impl SophonPatchAssetProperty {
             size: self.asset_size,
             md5: self.asset_hash_md5.clone(),
             verification: updater.settings.file_verification,
-            pre_verification: updater.settings.pre_patch_verification,
+            pre_verification,
         })
     }
 }
