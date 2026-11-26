@@ -1,6 +1,13 @@
 //! An utility for downloading large files with progress reporting
 
-use std::io::{BufRead, Read};
+use std::{
+    io::{BufRead, Read},
+    pin::Pin,
+    task::Poll,
+};
+
+use rand::seq::IndexedRandom;
+use tokio::io::{AsyncBufRead, AsyncRead};
 
 /// Calls `callback` with the amount of bytes read in each operation. The callback closure is
 /// responsible for keeping track of total amount read.
@@ -63,5 +70,42 @@ where
         self.reader
             .read_line(buf)
             .inspect(|read_amount| (self.callback)(*read_amount as u64))
+    }
+}
+
+impl<W: AsyncRead + Unpin, F> AsyncRead for ReadReporter<W, F>
+where
+    F: Fn(u64) + Unpin,
+{
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let prev_len = buf.filled().len() as u64;
+        let poll = Pin::new(&mut self.reader).poll_read(cx, buf);
+        if let Poll::Ready(_e) = &poll {
+            let inc = buf.filled().len() as u64 - prev_len;
+            (self.callback)(inc)
+        }
+        poll
+    }
+}
+
+impl<W: AsyncBufRead + Unpin + AsyncRead, F> AsyncBufRead for ReadReporter<W, F>
+where
+    F: Fn(u64) + Unpin,
+{
+    fn poll_fill_buf(
+        self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<&[u8]>> {
+        let this = self.get_mut();
+        Pin::new(&mut this.reader).poll_fill_buf(cx)
+    }
+
+    fn consume(mut self: Pin<&mut Self>, amt: usize) {
+        Pin::new(&mut self.reader).consume(amt);
+        (self.callback)(amt as u64)
     }
 }
