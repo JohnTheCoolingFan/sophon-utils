@@ -8,8 +8,11 @@ use clap::{Args, ValueEnum};
 use serde::Serialize;
 use sophon_lib::{
     GameEdition,
-    api::{ApiContext, ApiContextWrapper, ApiError, schemas::game_scan_info::ScanInfo},
-    protos::{SophonManifestProto, SophonPatchProto},
+    api::{
+        ApiContext, ApiContextWrapper, ApiError,
+        protos::{SophonManifestProto, SophonPatchProto},
+        schemas::game_scan_info::ScanInfo,
+    },
 };
 
 use crate::pretty_print::PrettyPrint;

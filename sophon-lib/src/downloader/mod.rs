@@ -4,7 +4,7 @@ use futures::prelude::*;
 use reqwest::Client;
 use tokio::sync::Semaphore;
 
-use crate::{api::schemas::sophon_manifests::SophonDownloadInfo, protos::SophonManifestProto};
+use crate::api::{protos::SophonManifestProto, schemas::sophon_manifests::SophonDownloadInfo};
 
 mod asset;
 mod chunk;

@@ -1,6 +1,10 @@
 use indicatif::HumanBytes;
-use sophon_lib::{
-    api::schemas::{
+use sophon_lib::api::{
+    protos::{
+        SophonManifestAssetChunk, SophonManifestAssetProperty, SophonManifestProto,
+        SophonPatchAssetChunk, SophonPatchAssetProperty, SophonPatchProto, SophonUnusedAssetFile,
+    },
+    schemas::{
         game_branches::{GameBranchInfo, GameBranches},
         game_configs::{GameConfigs, GameLaunchConfig},
         game_scan_info::{GameExeHash, GameScanInfo, ScanInfo},
@@ -9,10 +13,6 @@ use sophon_lib::{
         sophon_manifests::{
             DownloadInfo, Manifest, ManifestStats, SophonDownloadInfo, SophonDownloads,
         },
-    },
-    protos::{
-        SophonManifestAssetChunk, SophonManifestAssetProperty, SophonManifestProto,
-        SophonPatchAssetChunk, SophonPatchAssetProperty, SophonPatchProto, SophonUnusedAssetFile,
     },
 };
 

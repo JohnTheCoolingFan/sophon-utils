@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_with::{DisplayFromStr, serde_as};
 
 use crate::{
-    api::{ApiContextWrapper, ApiError},
-    protos::SophonManifestProto,
+    api::{ApiContextWrapper, ApiError, protos::SophonManifestProto},
     utils::version::Version,
 };
 

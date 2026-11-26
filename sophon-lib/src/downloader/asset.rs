@@ -15,8 +15,8 @@ use tracing::Level;
 use super::DownloadError;
 use crate::{
     VerificationLevel,
+    api::protos::SophonManifestAssetProperty,
     downloader::{SophonDownloader, chunk::ChunkDownload, progress::ProgressCounter},
-    protos::SophonManifestAssetProperty,
     utils::{attempts::with_retries, hashing::check_file},
 };
 

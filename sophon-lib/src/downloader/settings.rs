@@ -5,9 +5,11 @@ use tokio::sync::Semaphore;
 
 use crate::{
     FilterFn, SortFn, VerificationLevel,
-    api::{ApiContextWrapper, ApiError, schemas::sophon_manifests::SophonDownloadInfo},
+    api::{
+        ApiContextWrapper, ApiError, protos::SophonManifestProto,
+        schemas::sophon_manifests::SophonDownloadInfo,
+    },
     downloader::SophonDownloader,
-    protos::SophonManifestProto,
 };
 
 pub struct SophonDownloaderSettings {

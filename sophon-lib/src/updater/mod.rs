@@ -17,8 +17,9 @@ pub use settings::{PatchFn, SophonUpdaterSettings};
 use tokio::sync::Semaphore;
 
 use crate::{
-    api::schemas::sophon_diff::SophonDiff, protos::SophonPatchProto,
-    updater::progress::ProgressCounter, utils::hashing::FailedCheck,
+    api::{protos::SophonPatchProto, schemas::sophon_diff::SophonDiff},
+    updater::progress::ProgressCounter,
+    utils::hashing::FailedCheck,
 };
 
 #[derive(Debug, Clone)]

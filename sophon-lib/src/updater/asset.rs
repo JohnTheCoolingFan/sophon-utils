@@ -11,7 +11,7 @@ use tracing::Level;
 
 use crate::{
     SizeAndHash, VerificationLevel,
-    protos::{SophonPatchAssetChunk, SophonPatchAssetProperty},
+    api::protos::{SophonPatchAssetChunk, SophonPatchAssetProperty},
     updater::{
         PatchArgs, PatchFn, SophonUpdater, UpdateError, patch::PatchDownload,
         progress::ProgressCounter,

@@ -8,8 +8,8 @@ use tracing::{Instrument, Level};
 
 use crate::{
     SizeAndHash,
+    api::protos::SophonManifestAssetChunk,
     downloader::{DownloadError, SophonDownloader},
-    protos::SophonManifestAssetChunk,
     utils::{attempts::with_retries, hashing::FailedCheck},
 };
 

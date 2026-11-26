@@ -6,8 +6,9 @@ use tokio::sync::Semaphore;
 
 use crate::{
     FilterFn, SortFn, VerificationLevel,
-    api::{ApiContextWrapper, ApiError, schemas::sophon_diff::SophonDiff},
-    protos::SophonPatchProto,
+    api::{
+        ApiContextWrapper, ApiError, protos::SophonPatchProto, schemas::sophon_diff::SophonDiff,
+    },
     updater::{PatchArgs, SophonUpdater},
 };
 

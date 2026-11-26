@@ -6,7 +6,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use tracing::{Instrument, Level};
 
 use crate::{
-    protos::SophonPatchAssetChunk,
+    api::protos::SophonPatchAssetChunk,
     updater::{SophonUpdater, UpdateError},
     utils::attempts::with_retries,
 };

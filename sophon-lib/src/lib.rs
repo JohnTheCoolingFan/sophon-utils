@@ -8,7 +8,6 @@ use reqwest::{Client, ClientBuilder};
 pub mod api;
 pub mod error;
 pub mod game_edition;
-pub mod protos;
 pub mod utils;
 
 pub mod downloader;

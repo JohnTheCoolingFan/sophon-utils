@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use crate::{GameEdition, api::schemas::ApiResponse};
 
 mod error;
+pub mod protos;
 pub mod schemas;
 pub use error::ApiError;
 

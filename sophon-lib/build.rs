@@ -27,10 +27,10 @@ fn main() {
         )
         .compile_protos(
             &[
-                "src/protos/SophonManifest.proto",
-                "src/protos/SophonPatch.proto",
+                "src/api/protos/SophonManifest.proto",
+                "src/api/protos/SophonPatch.proto",
             ],
-            &["src/protos"],
+            &["src/api/protos"],
         )
         .unwrap();
 }

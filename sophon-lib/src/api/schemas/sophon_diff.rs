@@ -7,8 +7,7 @@ use serde_with::{DisplayFromStr, serde_as};
 
 use super::sophon_manifests::{DownloadInfo, Manifest, ManifestStats};
 use crate::{
-    api::{ApiContextWrapper, ApiError},
-    protos::SophonPatchProto,
+    api::{ApiContextWrapper, ApiError, protos::SophonPatchProto},
     utils::version::Version,
 };
 
