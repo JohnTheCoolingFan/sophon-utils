@@ -1,12 +1,10 @@
 use std::{num::NonZeroUsize, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
-pub use error::SophonError;
 pub use game_edition::GameEdition;
 pub use reqwest;
 use reqwest::{Client, ClientBuilder};
 
 pub mod api;
-pub mod error;
 pub mod game_edition;
 pub mod utils;
 
@@ -68,31 +66,6 @@ fn ensure_parent(path: impl AsRef<Path>) -> std::io::Result<()> {
     }
 
     Ok(())
-}
-
-/// Divides thread count for the two pools. Element 0 is for downloading, element 1 is for
-/// patching/assembling
-fn divide_threads(thread_count: usize) -> Result<(NonZeroUsize, NonZeroUsize), SophonError> {
-    if thread_count <= 1 {
-        tracing::warn!(
-            "Thread count set to 1 or less, but at least 2 are required, using 1 for each pool"
-        );
-        // SAFETY: 1 is not zero
-        Ok(unsafe {
-            (
-                NonZeroUsize::new_unchecked(1),
-                NonZeroUsize::new_unchecked(1),
-            )
-        })
-    } else {
-        // division rounds towards zero, leave less threads for patching/assembly
-        let last = thread_count / 2;
-        let first = thread_count - last;
-        Ok((
-            NonZeroUsize::new(first).ok_or(SophonError::InvalidThreadAmount(first))?,
-            NonZeroUsize::new(last).ok_or(SophonError::InvalidThreadAmount(last))?,
-        ))
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
