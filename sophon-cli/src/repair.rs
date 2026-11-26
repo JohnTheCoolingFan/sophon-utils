@@ -158,9 +158,14 @@ impl RepairArgs {
                             checked,
                             repaired,
                         },
-                    ..
+                    assets,
                 })) => {
-                    if checked < total {
+                    if !assets.is_empty() {
+                        output.print_msg(&format!("{} files did not pass the check", assets.len()));
+                        for (asset_path, asset_fail) in assets {
+                            output.print_msg(&format!("{asset_path}: {asset_fail}"));
+                        }
+                    } else if checked < total {
                         output.print_msg(&format!(
                             "Component `{matching_field}` check did not complete fully"
                         ));
