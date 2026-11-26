@@ -56,7 +56,7 @@ impl UpdateArgs {
                     .inspect_err(|err| eprintln!("Error autodetecting game version: {err}"))
                     .unwrap_or(None)
         {
-            output.print_msg("Autodetected {auto_ver}");
+            output.print_msg(&format!("Autodetected {auto_ver}"));
             self.from = auto_ver.to_string();
         };
 
