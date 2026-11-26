@@ -3,12 +3,12 @@ use std::{path::PathBuf, sync::Arc};
 use clap::Args;
 use sophon_lib::{
     GameEdition,
-    api::{ApiContext, ApiContextWrapper},
+    api::{ApiContext, ApiContextWrapper, schemas::package::PackageInfo},
     version_detect,
 };
 
 use super::{DownloadParameters, GameCommon};
-use crate::{CustomPackageInfo, status_format::StatusFormat};
+use crate::status_format::StatusFormat;
 
 #[derive(Debug, Args)]
 /// Update the game from one version to anotehr
@@ -30,8 +30,8 @@ pub struct UpdateArgs {
     #[command(flatten)]
     extra: DownloadParameters,
 
-    #[command(flatten)]
-    custom_package_info: CustomPackageInfo,
+    #[arg(long = "package-info", value_parser = crate::json_package_info_arg)]
+    custom_package_info: Option<PackageInfo>,
 }
 
 impl UpdateArgs {
@@ -71,23 +71,22 @@ impl UpdateArgs {
 
         let api = ApiContext::new(game_edition);
 
-        let package_info =
-            if let Some(adhoc_package_info) = self.custom_package_info.assemble_adhoc() {
-                output.print_msg("Using provided ad-hoc package info");
-                ApiContextWrapper {
-                    ctx: &api,
-                    value: adhoc_package_info,
-                }
-            } else {
-                output.print_msg("Fetching update information...");
-                api.game_branches()
-                    .await
-                    .expect("Failed to get game branches")
-                    .as_ref()
-                    .package_latest_or_version(&self.game.game, self.to.as_deref(), self.preload)
-                    .expect("Failed to find game branch")
-                    .cloned()
-            };
+        let package_info = if let Some(adhoc_package_info) = self.custom_package_info {
+            output.print_msg("Using provided ad-hoc package info");
+            ApiContextWrapper {
+                ctx: &api,
+                value: adhoc_package_info,
+            }
+        } else {
+            output.print_msg("Fetching update information...");
+            api.game_branches()
+                .await
+                .expect("Failed to get game branches")
+                .as_ref()
+                .package_latest_or_version(&self.game.game, self.to.as_deref(), self.preload)
+                .expect("Failed to find game branch")
+                .cloned()
+        };
 
         let mut diffs = package_info
             .as_ref()

@@ -25,6 +25,7 @@ pub struct PackageInfo {
     pub tag: Version,
     pub diff_tags: Vec<String>,
     pub categories: Vec<PackageCategory>,
+    pub required_client_version: String,
 }
 
 #[derive(Debug)]
@@ -75,6 +76,9 @@ impl PackageInfo {
 pub struct PackageCategory {
     pub category_id: String,
     pub matching_field: String,
+    #[serde(rename = "type")]
+    pub category_type: String,
+    pub scenarios: Vec<String>,
 }
 
 impl<'ctx> ApiContextWrapper<'ctx, &PackageInfo> {

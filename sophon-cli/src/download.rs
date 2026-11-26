@@ -1,10 +1,13 @@
 use std::{path::PathBuf, sync::Arc};
 
 use clap::Args;
-use sophon_lib::{GameEdition, api::ApiContext};
+use sophon_lib::{
+    GameEdition,
+    api::{ApiContext, schemas::package::PackageInfo},
+};
 
 use super::GameCommon;
-use crate::{CustomPackageInfo, DownloadParameters, StatusFormat};
+use crate::{DownloadParameters, StatusFormat};
 
 #[derive(Debug, Args)]
 /// Download the game
@@ -25,8 +28,8 @@ pub struct DownloadArgs {
     #[command(flatten)]
     extra: DownloadParameters,
 
-    #[command(flatten)]
-    custom_package_info: CustomPackageInfo,
+    #[arg(long = "package-info", value_parser = crate::json_package_info_arg)]
+    custom_package_info: Option<PackageInfo>,
 }
 
 impl DownloadArgs {
@@ -58,9 +61,7 @@ impl DownloadArgs {
 
         let output = output_format.into_stateful();
 
-        let package_info = if let Some(adhoc_package_info) =
-            self.custom_package_info.assemble_adhoc()
-        {
+        let package_info = if let Some(adhoc_package_info) = self.custom_package_info {
             output.print_msg("Using provided ad-hoc package info");
             api.wrap(adhoc_package_info)
         } else {

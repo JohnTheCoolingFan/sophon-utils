@@ -158,6 +158,7 @@ pub struct GameBranchInfo {
     pub game: Game,
     pub main: Option<PackageInfo>,
     pub pre_download: Option<PackageInfo>,
+    pub enable_base_pkg_predownload: bool,
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]

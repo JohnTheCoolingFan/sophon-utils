@@ -3,13 +3,13 @@ use std::{path::PathBuf, sync::Arc};
 use clap::Args;
 use sophon_lib::{
     GameEdition,
-    api::ApiContext,
+    api::{ApiContext, schemas::package::PackageInfo},
     client_builder,
     downloader::{CheckReport, RepairProgress},
 };
 
 use super::{DownloadParameters, GameCommon};
-use crate::{CustomPackageInfo, status_format::StatusFormat};
+use crate::status_format::StatusFormat;
 
 #[derive(Debug, Args)]
 /// Check and repair game files
@@ -30,8 +30,8 @@ pub struct RepairArgs {
     #[command(flatten)]
     extra: DownloadParameters,
 
-    #[command(flatten)]
-    custom_package_info: CustomPackageInfo,
+    #[arg(long = "package-info", value_parser = crate::json_package_info_arg)]
+    custom_package_info: Option<PackageInfo>,
 }
 
 impl RepairArgs {
@@ -75,22 +75,21 @@ impl RepairArgs {
 
         let api = ApiContext { client, edition };
 
-        let package_info =
-            if let Some(adhoc_package_info) = self.custom_package_info.assemble_adhoc() {
-                output.print_msg("Using provided ad-hoc package info");
-                api.wrap(adhoc_package_info)
-            } else {
-                output.print_msg("Fetching download information...");
-                let branches = api
-                    .game_branches()
-                    .await
-                    .expect("Failed to get game branches");
-                branches
-                    .as_ref()
-                    .package_latest_or_version(&self.game.game, self.version.as_deref(), false)
-                    .expect("Failed to find game branch")
-                    .cloned()
-            };
+        let package_info = if let Some(adhoc_package_info) = self.custom_package_info {
+            output.print_msg("Using provided ad-hoc package info");
+            api.wrap(adhoc_package_info)
+        } else {
+            output.print_msg("Fetching download information...");
+            let branches = api
+                .game_branches()
+                .await
+                .expect("Failed to get game branches");
+            branches
+                .as_ref()
+                .package_latest_or_version(&self.game.game, self.version.as_deref(), false)
+                .expect("Failed to find game branch")
+                .cloned()
+        };
 
         let mut downloads_info = package_info
             .as_ref()
