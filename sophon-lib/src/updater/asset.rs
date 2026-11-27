@@ -283,7 +283,7 @@ impl AssetPatch {
             if try_new_file_hdiff(
                 patch_option.patch_dl.download_size(),
                 &mut BufReader::new(patch_tmp_file),
-                &tmp_path,
+                tmp_path,
             )
             .await?
             .is_none()
@@ -351,7 +351,7 @@ impl AssetPatch {
             if try_new_file_hdiff(
                 patch_data.len() as u64,
                 &mut Cursor::new(&*patch_data),
-                &tmp_path,
+                tmp_path,
             )
             .await?
             .is_none()
