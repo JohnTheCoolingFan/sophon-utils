@@ -23,9 +23,16 @@ pub struct UpdateArgs {
     #[arg(short, long)]
     to: Option<String>,
 
-    /// Whether to use the preload (just downloads all patches and blobs into the cache dir)
+    /// Perform a preload, downloading the update files into the cache dir
+    ///
+    /// Can later be used to update without having to downlaod the patches. The specific location
+    /// is <cache dir>/<game>/<matching field>
     #[arg(short, long)]
     preload: bool,
+
+    /// Download a normal update as a preload
+    #[arg(long)]
+    preload_pretend: bool,
 
     #[command(flatten)]
     extra: DownloadParameters,
@@ -120,7 +127,7 @@ impl UpdateArgs {
             let predownload_dir =
                 cache_dir.join(format!("predownload/{}/{matching_field}", self.game.game));
 
-            let res = if !self.extra.preload_pretend {
+            let res = if !(self.preload_pretend || self.preload) {
                 let res = updater
                     .update(
                         self.game.game_dir.clone(),

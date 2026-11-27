@@ -94,11 +94,6 @@ struct DownloadParameters {
     #[arg(long)]
     memory_buffer_limit: Option<u64>,
 
-    /// Pretend this is a preload, so don't install/update files, only download and store in cache
-    /// the intermediates
-    #[arg(long)]
-    preload_pretend: bool,
-
     /// Select status output format. Defaults to `ndjson` when piped
     #[arg(long)]
     status_format: Option<StatusFormat>,

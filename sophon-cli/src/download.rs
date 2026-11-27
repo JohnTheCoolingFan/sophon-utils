@@ -17,7 +17,7 @@ pub struct DownloadArgs {
     /// Omit to use latest
     #[arg(short, long)]
     version: Option<String>,
-    /// Whether to use the preload
+    /// Whether to downlaod the preload branch
     #[arg(short, long)]
     preload: bool,
 
@@ -105,14 +105,10 @@ impl DownloadArgs {
                 .await
                 .expect("Manifest download failed");
 
-            let res = if !self.extra.preload_pretend {
-                downloader
-                    .download(self.game.game_dir.clone(), Arc::new(updater))
-                    .await
-            } else {
-                todo!()
-                //downloader.pre_download(threads, Box::new(updater))
-            };
+            let res = downloader
+                .download(self.game.game_dir.clone(), Arc::new(updater))
+                .await;
+
             if let Err(why) = res {
                 output.abort_msg(&format!(
                     "Failed to download component `{}`: {why:?}",
