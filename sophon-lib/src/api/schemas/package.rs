@@ -31,7 +31,7 @@ pub struct PackageInfo {
 #[derive(Debug)]
 pub struct PackageIter<'a, 'b> {
     pub(crate) branches_iter: GameBranchesIter<'a, 'b>,
-    pub(crate) preload: bool,
+    pub(crate) predownload: bool,
 }
 
 impl<'a, 'b> Iterator for PackageIter<'a, 'b> {
@@ -39,7 +39,7 @@ impl<'a, 'b> Iterator for PackageIter<'a, 'b> {
 
     fn next(&mut self) -> Option<Self::Item> {
         self.branches_iter.find_map(|branch_info| {
-            if self.preload {
+            if self.predownload {
                 branch_info.pre_download.as_ref()
             } else {
                 branch_info.main.as_ref()
@@ -102,9 +102,9 @@ impl<'ctx, 'b> ApiContextWrapper<'ctx, &'b GameBranches> {
     pub fn package_latest(
         &self,
         id_or_biz: &str,
-        preload: bool,
+        predownload: bool,
     ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
-        self.map(|branches| branches.get_package_by_id_or_biz_latest(id_or_biz, preload))
+        self.map(|branches| branches.get_package_by_id_or_biz_latest(id_or_biz, predownload))
             .into()
     }
 
@@ -112,11 +112,11 @@ impl<'ctx, 'b> ApiContextWrapper<'ctx, &'b GameBranches> {
         &self,
         id_or_biz: &str,
         version: &str,
-        preload: bool,
+        predownload: bool,
     ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
         self.map(|branches| {
             branches
-                .get_packages_by_id_or_biz(id_or_biz, Some(version), preload)
+                .get_packages_by_id_or_biz(id_or_biz, Some(version), predownload)
                 .next()
         })
         .into()
@@ -126,20 +126,20 @@ impl<'ctx, 'b> ApiContextWrapper<'ctx, &'b GameBranches> {
         &self,
         id_or_biz: &str,
         version: Option<&str>,
-        preload: bool,
+        predownload: bool,
     ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
         version
-            .map(|version| self.package_version(id_or_biz, version, preload))
-            .unwrap_or_else(|| self.package_latest(id_or_biz, preload))
+            .map(|version| self.package_version(id_or_biz, version, predownload))
+            .unwrap_or_else(|| self.package_latest(id_or_biz, predownload))
     }
 
     pub fn packages_iter<'a>(
         &self,
         id_or_biz: &'a str,
         version: Option<&'a str>,
-        preload: bool,
+        predownload: bool,
     ) -> ApiContextWrapper<'ctx, PackageIter<'a, 'b>> {
-        self.map(|branches| branches.get_packages_by_id_or_biz(id_or_biz, version, preload))
+        self.map(|branches| branches.get_packages_by_id_or_biz(id_or_biz, version, predownload))
     }
 }
 
@@ -147,36 +147,37 @@ impl<'ctx, 'b> ApiContextWrapper<'ctx, GameBranches> {
     pub fn package_latest(
         &'b self,
         id_or_biz: &str,
-        preload: bool,
+        predownload: bool,
     ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
-        self.as_ref().package_latest(id_or_biz, preload)
+        self.as_ref().package_latest(id_or_biz, predownload)
     }
 
     pub fn package_version(
         &'b self,
         id_or_biz: &str,
         version: &str,
-        preload: bool,
+        predownload: bool,
     ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
-        self.as_ref().package_version(id_or_biz, version, preload)
+        self.as_ref()
+            .package_version(id_or_biz, version, predownload)
     }
 
     pub fn package_latest_or_version(
         &'b self,
         id_or_biz: &str,
         version: Option<&str>,
-        preload: bool,
+        predownload: bool,
     ) -> Option<ApiContextWrapper<'ctx, &'b PackageInfo>> {
         self.as_ref()
-            .package_latest_or_version(id_or_biz, version, preload)
+            .package_latest_or_version(id_or_biz, version, predownload)
     }
 
     pub fn packages_iter<'a>(
         &'b self,
         id_or_biz: &'a str,
         version: Option<&'a str>,
-        preload: bool,
+        predownload: bool,
     ) -> ApiContextWrapper<'ctx, PackageIter<'a, 'b>> {
-        self.as_ref().packages_iter(id_or_biz, version, preload)
+        self.as_ref().packages_iter(id_or_biz, version, predownload)
     }
 }

@@ -66,9 +66,9 @@ pub struct SingleVersionFilter {
     game: String,
     /// Game version, will choose latest if not specified
     version: Option<String>,
-    /// Whether to search for preload
-    #[arg(short, long)]
-    preload: bool,
+    /// Whether to search for predownload
+    #[arg(short, long, alias = "preload")]
+    predownload: bool,
 }
 
 // Filter multiple items by matching fields
@@ -341,7 +341,7 @@ impl SingleVersionFilter {
         let Self {
             game,
             version,
-            preload,
+            predownload: preload,
         } = self;
         if matches!(format, DumpFormat::Raw) {
             return Err(
@@ -392,7 +392,7 @@ impl MultipleMatchingFieldFilter {
                 SingleVersionFilter {
                     game,
                     version,
-                    preload,
+                    predownload: preload,
                 },
             matching_field,
         } = self;
@@ -446,7 +446,7 @@ impl MultipleMatchingFieldFilter {
                 SingleVersionFilter {
                     game,
                     version,
-                    preload,
+                    predownload: preload,
                 },
             matching_field,
         } = self;
@@ -499,7 +499,7 @@ impl SingleMatchingFieldFilter {
                 SingleVersionFilter {
                     game,
                     version,
-                    preload,
+                    predownload: preload,
                 },
             matching_field,
             manifest_file,
@@ -588,7 +588,7 @@ impl SingleMatchingFieldFilter {
                 SingleVersionFilter {
                     game,
                     version,
-                    preload,
+                    predownload: preload,
                 },
             matching_field,
             manifest_file,

@@ -17,9 +17,9 @@ pub struct DownloadArgs {
     /// Omit to use latest
     #[arg(short, long)]
     version: Option<String>,
-    /// Whether to downlaod the preload branch
-    #[arg(short, long)]
-    preload: bool,
+    /// Download the pre_download branch
+    #[arg(short, long, alias = "preload")]
+    predownload: bool,
 
     /// Assemble files in-place in the game folder, without making temporary files in cache dir
     #[arg(short, long)]
@@ -70,7 +70,11 @@ impl DownloadArgs {
                 .await
                 .expect("Failed to get game branches")
                 .as_ref()
-                .package_latest_or_version(&self.game.game, self.version.as_deref(), self.preload)
+                .package_latest_or_version(
+                    &self.game.game,
+                    self.version.as_deref(),
+                    self.predownload,
+                )
                 .expect("Failed to find game branch")
                 .cloned()
         };

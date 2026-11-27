@@ -23,16 +23,16 @@ pub struct UpdateArgs {
     #[arg(short, long)]
     to: Option<String>,
 
-    /// Perform a preload, downloading the update files into the cache dir
+    /// Perform an update predownload, downloading the patch files into the cache dir
     ///
     /// Can later be used to update without having to downlaod the patches. The specific location
     /// is <cache dir>/<game>/<matching field>
-    #[arg(short, long)]
-    preload: bool,
+    #[arg(short, long, alias = "preload")]
+    predownload: bool,
 
-    /// Download a normal update as a preload
-    #[arg(long)]
-    preload_pretend: bool,
+    /// Download a normal update as a predownload
+    #[arg(long, alias = "preload-pretend")]
+    predownload_pretend: bool,
 
     #[command(flatten)]
     extra: DownloadParameters,
@@ -90,7 +90,7 @@ impl UpdateArgs {
                 .await
                 .expect("Failed to get game branches")
                 .as_ref()
-                .package_latest_or_version(&self.game.game, self.to.as_deref(), self.preload)
+                .package_latest_or_version(&self.game.game, self.to.as_deref(), self.predownload)
                 .expect("Failed to find game branch")
                 .cloned()
         };
@@ -127,7 +127,7 @@ impl UpdateArgs {
             let predownload_dir =
                 cache_dir.join(format!("predownload/{}/{matching_field}", self.game.game));
 
-            let res = if !(self.preload_pretend || self.preload) {
+            let res = if !(self.predownload_pretend || self.predownload) {
                 let res = updater
                     .update(
                         self.game.game_dir.clone(),

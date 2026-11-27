@@ -57,7 +57,7 @@ impl GameBranches {
         &'b self,
         id_or_biz: &'a str,
         version: Option<&'a str>,
-        preload: bool,
+        predownload: bool,
     ) -> PackageIter<'a, 'b> {
         PackageIter {
             branches_iter: GameBranchesIter {
@@ -65,16 +65,16 @@ impl GameBranches {
                 version,
                 iter: self.game_branches.iter(),
             },
-            preload,
+            predownload,
         }
     }
 
     pub fn get_package_by_id_or_biz_latest(
         &self,
         id_or_biz: &str,
-        preload: bool,
+        predownload: bool,
     ) -> Option<&PackageInfo> {
-        self.get_packages_by_id_or_biz(id_or_biz, None, preload)
+        self.get_packages_by_id_or_biz(id_or_biz, None, predownload)
             .max_by_key(|package| &package.tag)
     }
 }
