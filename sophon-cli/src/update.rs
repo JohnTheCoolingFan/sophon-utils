@@ -117,12 +117,29 @@ impl UpdateArgs {
                 .await
                 .expect("Failed to fetch manifest");
 
+            let predownload_dir =
+                cache_dir.join(format!("predownload/{}/{matching_field}", self.game.game));
+
             let res = if !self.extra.preload_pretend {
-                updater
-                    .update(self.game.game_dir.clone(), Arc::new(msg_sink))
-                    .await
+                let res = updater
+                    .update(
+                        self.game.game_dir.clone(),
+                        Some(cache_dir.clone()),
+                        Arc::new(msg_sink),
+                    )
+                    .await;
+                if res.is_ok() {
+                    // cleanup predownloaded files after applying the patch
+                    let _ = tokio::fs::remove_dir_all(&predownload_dir).await;
+                };
+                res
             } else {
-                todo!("Predownload")
+                tokio::fs::create_dir_all(&predownload_dir)
+                    .await
+                    .map_err(|err| err.to_string())?;
+                updater
+                    .predownload(predownload_dir, Arc::new(msg_sink))
+                    .await
             };
 
             if let Err(why) = res {

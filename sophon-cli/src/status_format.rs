@@ -255,6 +255,8 @@ impl StatusFormatStateful {
                 progress_bar.set_length(total);
                 progress_bar.set_position(progress);
             }
+            // TODO: when regulr update has download-based progress reporting, switch to that
+            _ => {}
         }
     }
 }

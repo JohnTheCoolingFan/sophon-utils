@@ -33,11 +33,11 @@ impl SophonPatchAssetChunk {
 pub(crate) struct PatchDownload {
     updater: Arc<SophonUpdater>,
     url: String,
-    range: RangeInclusive<u64>,
+    pub(crate) range: RangeInclusive<u64>,
 }
 
 impl PatchDownload {
-    fn download_size(&self) -> u64 {
+    pub(crate) fn download_size(&self) -> u64 {
         self.range.last - self.range.start + 1
     }
 

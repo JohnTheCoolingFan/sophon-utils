@@ -16,6 +16,9 @@ pub enum UpdateError {
     #[error("Patched file was invalid: {0}")]
     FileCheckFailed(FailedCheck),
 
+    #[error("Downloaded patch file was invalid: {0}")]
+    PatchCheckFailed(FailedCheck),
+
     #[error("Unused file is invalid: {0}")]
     UnusedInvalid(FailedCheck),
 

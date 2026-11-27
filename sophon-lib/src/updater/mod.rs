@@ -1,6 +1,7 @@
 mod asset;
 mod error;
 mod patch;
+mod predownload;
 mod progress;
 mod settings;
 
@@ -43,6 +44,7 @@ impl SophonUpdater {
     pub async fn update(
         self: Arc<Self>,
         game_dir: PathBuf,
+        predownload_dir: Option<PathBuf>,
         message_sink: Arc<dyn Fn(Message) + Send + Sync>,
     ) -> Result<(), UpdateError> {
         let patcher = self
@@ -55,14 +57,12 @@ impl SophonUpdater {
 
         self.remove_unused(&game_dir, &counter).await?;
 
-        let mut files_stream = futures::stream::iter(
-            self.patch_manifest
-                .patch_assets
-                .iter()
-                .filter_map(|asset| asset.asset_patch(&self, &patcher, &game_dir)),
-        )
-        .map(|asset_patch| asset_patch.patch(self.settings.file_retries, counter.clone()))
-        .buffered(self.settings.concurrent_files);
+        let mut files_stream =
+            futures::stream::iter(self.patch_manifest.patch_assets.iter().filter_map(|asset| {
+                asset.asset_patch(&self, &patcher, &game_dir, &predownload_dir)
+            }))
+            .map(|asset_patch| asset_patch.patch(self.settings.file_retries, counter.clone()))
+            .buffered(self.settings.concurrent_files);
 
         while let Some(res) = files_stream.next().await {
             res?;
@@ -129,6 +129,6 @@ impl SophonUpdater {
             .flat_map(|unused| &unused.assets)
             .count() as u64;
 
-        ProgressCounter::new(message_sink, total_files, total_unused)
+        ProgressCounter::new(message_sink, total_files, total_unused, 0 /* TODO */)
     }
 }

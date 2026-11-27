@@ -37,7 +37,7 @@ pub struct SophonUpdaterSettings {
     /// Default value: 5
     pub file_retries: usize,
 
-    /// Verification of files before the patching starts
+    /// Verification of files before the patching starts, as well as patch files during predownload
     ///
     /// Default: [size](VerificationLevel::SizeOnly)
     pub pre_patch_verification: VerificationLevel,

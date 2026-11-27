@@ -125,7 +125,7 @@ impl ChunkDownload {
             .clone()
             .acquire_owned()
             .await
-            .expect("semaphore has been closed")
+            .expect("semaphore is not closed anywhere in the code")
     }
 
     async fn buffer_permit(&self) -> OwnedSemaphorePermit {
@@ -135,6 +135,6 @@ impl ChunkDownload {
             // no chunk is ever going to be over 4GiB
             .acquire_many_owned(self.download_size() as u32)
             .await
-            .expect("semaphore has been closed")
+            .expect("semaphore is not closed anywhere in the code")
     }
 }
