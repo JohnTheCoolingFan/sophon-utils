@@ -6,7 +6,6 @@ use std::{
     task::Poll,
 };
 
-use rand::seq::IndexedRandom;
 use tokio::io::{AsyncBufRead, AsyncRead};
 
 /// Calls `callback` with the amount of bytes read in each operation. The callback closure is
