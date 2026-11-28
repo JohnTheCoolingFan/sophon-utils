@@ -225,12 +225,15 @@ impl StatusFormatStateful {
     }
 
     pub fn updater_update<'a>(self) -> impl Fn(sophon_lib::updater::Message) + Clone + 'a {
+        // TODO: when update has download-based progress reporting, add back the bytes and ETA
         let progress_bar_style = ProgressStyle::default_bar()
-            .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {pos}/{len} {percent}%")
+            .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes_per_sec} {bytes}/{total_bytes} {percent}% {eta}")
             .expect("Template should be valid");
 
         if let StatusFormatStateInner::ProgressBar(pb) = &self.0 {
             pb.reset();
+            // message gets overridden in regular patchign but not in predownload
+            pb.set_message("Downloading update");
             pb.set_style(progress_bar_style);
             pb.enable_steady_tick(Duration::from_secs_f32(0.25));
         }
@@ -245,18 +248,18 @@ impl StatusFormatStateful {
 
     fn update_msg_progerssbar(progress_bar: &ProgressBar, msg: sophon_lib::updater::Message) {
         match msg {
-            sophon_lib::updater::Message::PatchProgress { total, progress } => {
-                progress_bar.set_message("Patching files");
-                progress_bar.set_length(total);
-                progress_bar.set_position(progress);
-            }
             sophon_lib::updater::Message::RemovingUnused { total, progress } => {
                 progress_bar.set_message("Removing unused files");
                 progress_bar.set_length(total);
                 progress_bar.set_position(progress);
             }
-            // TODO: when regulr update has download-based progress reporting, switch to that
-            _ => {}
+            sophon_lib::updater::Message::PatchProgress { total, progress } => {
+                progress_bar.set_message(format!("Patched files {progress}/{total}"));
+            }
+            sophon_lib::updater::Message::DownloadProgress { total, progress } => {
+                progress_bar.set_length(total);
+                progress_bar.set_position(progress);
+            }
         }
     }
 }
