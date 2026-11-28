@@ -23,7 +23,7 @@ use crate::{
     utils::{
         attempts::with_retries,
         hashing::{check_file, file_md5},
-        hdiff_newfile::try_new_file_hdiff,
+        hdiff_newfile::{HdiffParseError, parse_hdiff, try_new_file_hdiff},
     },
 };
 
@@ -190,6 +190,7 @@ impl AssetPatch {
         if let Some(predownload) = &patch_option.predownload_file
             && predownload.exists()
         {
+            tracing::debug!(?predownload, "Predownload found");
             self.patch_from_predownload(patch_option, &tmp_path).await?;
         } else {
             self.download_and_patch(patch_option, &tmp_path).await?;
@@ -216,6 +217,7 @@ impl AssetPatch {
         }
     }
 
+    #[tracing::instrument(err, skip_all, fields(?patch_option))]
     async fn patch_from_predownload(
         &self,
         patch_option: &AssetPatchOption,
@@ -237,6 +239,8 @@ impl AssetPatch {
         let mut patch_tmp_file = File::create(&patch_tmp_path).await?;
         tokio::io::copy(&mut predownload_patch_file, &mut patch_tmp_file).await?;
         patch_tmp_file.flush().await?;
+        let patch_tmp_file = File::open(&patch_tmp_path).await?;
+        drop(predownload_patch_file);
 
         if let Some((
             orig_path,
@@ -250,6 +254,7 @@ impl AssetPatch {
                 output: tmp_path.clone(),
                 patch: patch_tmp_path.clone(),
             };
+            tracing::debug!(?args, "Applying patch");
             let patch_res = (self.patcher)(args).await;
             let _ = tokio::fs::remove_file(&patch_tmp_path).await;
             match patch_res {
@@ -257,7 +262,7 @@ impl AssetPatch {
                 Err(err) if err.kind() == std::io::ErrorKind::Other && *orig_size == self.size => {
                     // potential bug with the "try any patch option available" approach
                     //
-                    // if the new version is 3.3.0, and there are udpates from 3.2.0 and 3.1.0,
+                    // if the new version is 3.3.0, and there are updates from 3.2.0 and 3.1.0,
                     // there will be files that only have an update from 3.1.0 but not from 3.2.0.
                     // If updating from 3.2.0, this will pick a 3.1.0 option, which will likely
                     // fail. however, the size check is enabled by default. The sizes do seem to
@@ -280,21 +285,31 @@ impl AssetPatch {
                 Err(err) => return Err(err.into()),
             }
         } else {
-            if try_new_file_hdiff(
-                patch_option.patch_dl.download_size(),
-                &mut BufReader::new(patch_tmp_file),
-                tmp_path,
-            )
-            .await?
-            .is_none()
-            {
-                tokio::fs::rename(&patch_tmp_path, tmp_path).await?;
+            let mut patch_tmp_file = BufReader::new(patch_tmp_file);
+            match parse_hdiff(&mut patch_tmp_file).await {
+                Ok(hdiff_newfile) => {
+                    tracing::debug!("Patch-based newfile");
+                    hdiff_newfile
+                        .extract(
+                            patch_option.patch_dl.download_size(),
+                            &mut patch_tmp_file,
+                            tmp_path,
+                        )
+                        .await?;
+                }
+                Err(HdiffParseError::InvalidFormat(err)) => {
+                    tracing::debug!(?err, "Not an hdiff");
+                    tracing::debug!("Plain newfile");
+                    tokio::fs::rename(&patch_tmp_path, tmp_path).await?;
+                }
+                Err(HdiffParseError::Io(ioerr)) => return Err(ioerr.into()),
             }
         }
 
         Ok(())
     }
 
+    #[tracing::instrument(err, skip_all, fields(?patch_option))]
     async fn download_and_patch(
         &self,
         patch_option: &AssetPatchOption,
@@ -402,7 +417,7 @@ impl AssetPatch {
         }
     }
 
-    #[tracing::instrument(ret(level = Level::DEBUG), skip(self))]
+    #[tracing::instrument(ret(level = Level::DEBUG), err, skip(self))]
     async fn find_matching_option(&self) -> Result<&AssetPatchOption, UpdateError> {
         for (ver_from, option) in self.patches.iter().rev() {
             // if no original file is required, great, just pick this and proceed
@@ -426,8 +441,6 @@ impl AssetPatch {
                     continue;
                 }
             };
-
-            tracing::debug!(?option, "Can update from {ver_from}");
             return Ok(option);
         }
 
