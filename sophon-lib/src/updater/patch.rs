@@ -29,11 +29,20 @@ impl SophonPatchAssetChunk {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct PatchDownload {
     updater: Arc<SophonUpdater>,
     url: String,
     pub(crate) range: RangeInclusive<u64>,
+}
+
+impl std::fmt::Debug for PatchDownload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PatchDownload")
+            .field("url", &self.url)
+            .field("range", &self.range)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PatchDownload {

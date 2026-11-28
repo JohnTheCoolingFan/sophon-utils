@@ -35,13 +35,24 @@ impl SophonManifestAssetChunk {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct ChunkDownload {
     pub(crate) downloader: Arc<SophonDownloader>,
     pub(crate) url: String,
     pub(crate) offset: u64,
     pub(crate) decompressed: SizeAndHash,
     pub(crate) compressed: Option<SizeAndHash>,
+}
+
+impl std::fmt::Debug for ChunkDownload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChunkDownload")
+            .field("url", &self.url)
+            .field("offset", &self.offset)
+            .field("decompressed", &self.decompressed)
+            .field("compressed", &self.compressed)
+            .finish_non_exhaustive()
+    }
 }
 
 type ChunkBody = Either<Bytes, BufReader<ZstdDecoder<Cursor<Bytes>>>>;
