@@ -373,8 +373,9 @@ impl AssetPatch {
 
     #[tracing::instrument(ret(level = Level::DEBUG), err, skip(self))]
     async fn find_matching_option(&self) -> Result<&AssetPatchOption, UpdateError> {
-        for (ver_from, option) in self.patches.iter().rev() {
+        for (_, option) in self.patches.iter().rev() {
             // if no original file is required, great, just pick this and proceed
+            //      ( ^ note: is okay for earlier version since there's a check for already patched)
             // if original file is requried, do a check
             if let Some(orig_file) = &option.original_file {
                 if !orig_file.0.exists() {
