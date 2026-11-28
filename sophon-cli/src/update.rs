@@ -125,13 +125,13 @@ impl UpdateArgs {
                 .expect("Failed to fetch manifest");
 
             let predownload_dir =
-                cache_dir.join(format!("predownload/{}/{matching_field}", self.game.game));
+                cache_dir.join(format!("predownload/{}/{}", self.game.game, matching_field));
 
             let res = if !(self.predownload_pretend || self.predownload) {
                 let res = updater
                     .update(
                         self.game.game_dir.clone(),
-                        Some(cache_dir.clone()),
+                        Some(predownload_dir.clone()),
                         Arc::new(msg_sink),
                     )
                     .await;
@@ -154,7 +154,13 @@ impl UpdateArgs {
                     "Failed to update component `{matching_field}`: {why:?}",
                 ));
             } else {
-                output.print_msg(&format!("Done updating component `{matching_field}`",));
+                if self.predownload_pretend || self.predownload {
+                    output.print_msg(&format!(
+                        "Predownload complete for component `{matching_field}`",
+                    ));
+                } else {
+                    output.print_msg(&format!("Done updating component `{matching_field}`",));
+                }
             }
         }
 
