@@ -23,6 +23,8 @@ use crate::{
     utils::hashing::FailedCheck,
 };
 
+// TODO: download progress reporting during normal update
+
 #[derive(Debug, Clone)]
 pub struct PatchArgs {
     pub input: PathBuf,

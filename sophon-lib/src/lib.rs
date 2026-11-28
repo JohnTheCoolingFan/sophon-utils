@@ -13,6 +13,8 @@ pub mod updater;
 
 pub mod version_detect;
 
+// TODO: free space checks (accounting for existing files)
+
 pub type SortFn = Box<dyn Fn(&str, &str) -> std::cmp::Ordering + Send + Sync>;
 pub type FilterFn = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
