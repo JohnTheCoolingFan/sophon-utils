@@ -88,6 +88,14 @@ impl SophonDiff {
         )
         .await
     }
+
+    pub fn latest_version(&self) -> Version {
+        *self
+            .stats
+            .keys()
+            .last()
+            .expect("must have at least one version")
+    }
 }
 
 impl<'ctx> ApiContextWrapper<'ctx, &SophonDiff> {

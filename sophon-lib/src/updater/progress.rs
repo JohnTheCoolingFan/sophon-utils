@@ -73,6 +73,30 @@ impl ProgressCounter {
         (self.callback)(msg);
     }
 
+    /// Mid-download error caused the download to be restarted, roll-back the unfinished download
+    /// progress reporting
+    pub(crate) fn download_rollback(&self, bytes: u64) {
+        let msg = Message::DownloadProgress {
+            total: self.progress.total_bytes.load(Relaxed),
+            progress: self
+                .progress
+                .downloaded
+                .fetch_sub(bytes, Relaxed)
+                .saturating_sub(bytes),
+        };
+        (self.callback)(msg)
+    }
+
+    /// Set an absolute value for the download total
+    pub(crate) fn set_download_total(&self, bytes: u64) {
+        self.progress.total_bytes.store(bytes, Relaxed);
+        let msg = Message::DownloadProgress {
+            total: self.progress.total_bytes.load(Relaxed),
+            progress: self.progress.downloaded.load(Relaxed),
+        };
+        (self.callback)(msg)
+    }
+
     /// For when the download differs from the that was expected
     pub(crate) fn adjust_download_total(&self, adjustment: i64) {
         let abs = adjustment.unsigned_abs();

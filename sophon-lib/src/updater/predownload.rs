@@ -1,7 +1,10 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
 };
 
 use futures::{StreamExt, TryStreamExt};
@@ -25,17 +28,11 @@ impl SophonUpdater {
         message_sink: Arc<dyn Fn(Message) + Send + Sync>,
     ) -> Result<(), UpdateError> {
         let counter = self.counter(message_sink);
-        let latest_version = self
-            .diff
-            .stats
-            .keys()
-            .last()
-            .expect("must have at least one version")
-            .to_string();
+        let latest_version = self.diff.latest_version().to_string();
 
         let mut patch_names = HashSet::new();
 
-        let downloads = self
+        let mut downloads = self
             .patch_manifest
             .patch_assets
             .iter()
@@ -43,6 +40,13 @@ impl SophonUpdater {
             .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
             .map(|chunk| chunk.to_combo_download(&self, &predownload_dir))
             .collect::<Vec<_>>();
+
+        let total_download = downloads.iter().map(|chunk| chunk.size).sum();
+        counter.set_download_total(total_download);
+
+        // some deterministic sort to make resuming go through the already downloaded things faster
+        // also means more files will be already downloaded
+        downloads.sort_unstable_by_key(|chunk| chunk.size);
 
         let download_results =
             futures::stream::iter(downloads.iter().map(|chunk_dl| chunk_dl.download(&counter)))
@@ -134,17 +138,26 @@ impl ComboPatchDownload {
                 .into_async_read()
                 .compat();
 
-            // the response is ~100MiB, which can take several seconds to complete and makes the
+            let downloaded = AtomicU64::new(0);
+
+            // the response is ~100MiB±50%, which can take several seconds to complete and makes the
             // download appear to "stutter". Reporting from buffered reads gives a slightly more
             // granular reporting.
             let mut response_with_progress = ReadReporter::new(response_stream, |amt| {
+                downloaded.fetch_add(amt, Relaxed);
                 counter.downloaded(amt);
             });
 
-            tokio::io::copy_buf(&mut response_with_progress, &mut out_file).await?;
+            // we have try-blocks at home
+            async {
+                tokio::io::copy_buf(&mut response_with_progress, &mut out_file).await?;
 
-            out_file.flush().await?;
-            drop(out_file);
+                out_file.flush().await?;
+                drop(out_file);
+                Ok::<_, std::io::Error>(())
+            }
+            .await
+            .inspect_err(|_| counter.download_rollback(downloaded.load(Relaxed)))?;
 
             if let Some(check_fail) = self
                 .updater
@@ -154,6 +167,7 @@ impl ComboPatchDownload {
                 .await?
             {
                 let _ = tokio::fs::remove_file(&self.save_path).await;
+                counter.download_rollback(self.size);
                 Err(UpdateError::PatchCheckFailed(check_fail))
             } else {
                 Ok(())
