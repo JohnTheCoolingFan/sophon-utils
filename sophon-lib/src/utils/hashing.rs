@@ -36,13 +36,13 @@ pub async fn check_bytes<B>(
 where
     B: Borrow<[u8]> + Send + Sync + 'static,
 {
-    if let Some(expected_size) = expected_size {
-        if data.borrow().len() as u64 != expected_size {
-            return Some(FailedCheck::WrongSize {
-                expected: expected_size,
-                got: data.borrow().len() as u64,
-            });
-        }
+    if let Some(expected_size) = expected_size
+        && data.borrow().len() as u64 != expected_size
+    {
+        return Some(FailedCheck::WrongSize {
+            expected: expected_size,
+            got: data.borrow().len() as u64,
+        });
     }
 
     if let Some(expected_hash) = expected_hash {
