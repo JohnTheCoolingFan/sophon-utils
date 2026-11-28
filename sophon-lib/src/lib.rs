@@ -1,4 +1,4 @@
-use std::{num::NonZeroUsize, os::unix::fs::PermissionsExt, path::Path, time::Duration};
+use std::time::Duration;
 
 pub use game_edition::GameEdition;
 pub use reqwest;
@@ -38,36 +38,6 @@ pub fn prettify_bytes(bytes: u64) -> String {
     } else {
         format!("{:.2} B", bytes)
     }
-}
-
-fn add_user_write_permission_to_file(path: impl AsRef<Path>) -> std::io::Result<()> {
-    if !path.as_ref().exists() {
-        return Ok(());
-    }
-
-    let mut permissions = std::fs::metadata(&path)?.permissions();
-
-    if permissions.readonly() {
-        let perm_mode = permissions.mode();
-        let user_write_mode = perm_mode | 0o200;
-
-        permissions.set_mode(user_write_mode);
-
-        std::fs::set_permissions(path, permissions)?;
-    }
-
-    Ok(())
-}
-
-fn ensure_parent(path: impl AsRef<Path>) -> std::io::Result<()> {
-    #[allow(clippy::collapsible_if, reason = "only collapsible in Rust >= 1.88.0")]
-    if let Some(parent) = path.as_ref().parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-
-    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
