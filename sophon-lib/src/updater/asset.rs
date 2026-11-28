@@ -23,7 +23,7 @@ use crate::{
     utils::{
         attempts::with_retries,
         hashing::{check_file, file_md5},
-        hdiff_newfile::{HdiffParseError, parse_hdiff, try_new_file_hdiff},
+        hdiff_newfile::{HdiffParseError, parse_hdiff},
     },
 };
 

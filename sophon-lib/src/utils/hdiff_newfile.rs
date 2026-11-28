@@ -4,7 +4,6 @@
 use std::path::Path;
 
 use async_compression::tokio::bufread::ZstdDecoder;
-use futures::future::OptionFuture;
 use thiserror::Error;
 use tokio::{
     fs::File,
@@ -63,38 +62,6 @@ impl HdiffNewfileInfo {
         )
         .await
     }
-}
-
-/// Attempt to extract newfile from the hdiff, returning:
-/// - `Ok(Some(()))` if the file is an hdiff
-/// - `Ok(None)` if the file is not an hdiff
-/// - `Err` if any other errors occur in the process
-pub async fn try_new_file_hdiff<R>(
-    file_length: u64,
-    hdiff_file: &mut R,
-    tmp_path: &Path,
-) -> std::io::Result<Option<()>>
-where
-    R: AsyncBufRead,
-    R: AsyncSeek,
-    R: Unpin,
-{
-    OptionFuture::from(parse_hdiff(hdiff_file).await.ok().map(
-        |HdiffNewfileInfo {
-             is_compressed,
-             inner_size,
-         }| {
-            new_file_hdiff(
-                is_compressed,
-                file_length - inner_size,
-                inner_size,
-                hdiff_file,
-                tmp_path,
-            )
-        },
-    ))
-    .await
-    .transpose()
 }
 
 /// Extract the newfile from an hdiff (which was previously parsed via [`parse_hdiff`])
