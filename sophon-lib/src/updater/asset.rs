@@ -242,13 +242,7 @@ impl AssetPatch {
         let patch_tmp_file = File::open(&patch_tmp_path).await?;
         drop(predownload_patch_file);
 
-        if let Some((
-            orig_path,
-            SizeAndHash {
-                size: orig_size, ..
-            },
-        )) = &patch_option.original_file
-        {
+        if let Some((orig_path, _)) = &patch_option.original_file {
             let args = PatchArgs {
                 input: orig_path.clone(),
                 output: tmp_path.clone(),
@@ -294,13 +288,7 @@ impl AssetPatch {
     ) -> Result<(), UpdateError> {
         let (patch_data, buffer_permit) = patch_option.patch_dl.download().await?;
 
-        if let Some((
-            orig_path,
-            SizeAndHash {
-                size: orig_size, ..
-            },
-        )) = &patch_option.original_file
-        {
+        if let Some((orig_path, _)) = &patch_option.original_file {
             let patch_tmp_path = self.target_path.with_added_extension("patch");
             tokio::fs::write(&patch_tmp_path, &patch_data).await?;
             drop(patch_data);
@@ -317,17 +305,25 @@ impl AssetPatch {
                 Err(err) => return Err(err.into()),
             }
         } else {
-            if try_new_file_hdiff(
-                patch_data.len() as u64,
-                &mut Cursor::new(&*patch_data),
-                tmp_path,
-            )
-            .await?
-            .is_none()
-            {
-                tokio::fs::write(&tmp_path, &patch_data).await?;
+            let mut patch_reader = Cursor::new(&*patch_data);
+            match parse_hdiff(&mut patch_reader).await {
+                Ok(hdiff_newfile) => {
+                    tracing::debug!("Patch-based newfile");
+                    hdiff_newfile
+                        .extract(
+                            patch_option.patch_dl.download_size(),
+                            &mut patch_reader,
+                            tmp_path,
+                        )
+                        .await?;
+                }
+                Err(HdiffParseError::InvalidFormat(err)) => {
+                    tracing::debug!(?err, "Not an hdiff");
+                    tracing::debug!("Plain newfile");
+                    tokio::fs::write(&tmp_path, &patch_data).await?;
+                }
+                Err(HdiffParseError::Io(ioerr)) => return Err(ioerr.into()),
             }
-            drop(buffer_permit);
         }
 
         Ok(())
