@@ -6,7 +6,6 @@ macro_rules! hpatchz_at {
     };
 }
 
-#[cfg(target_os = "linux")]
 cfg_select! {
     // still possible to run on aarch64 with emulators using binfmts
     target_os = "linux" => {
