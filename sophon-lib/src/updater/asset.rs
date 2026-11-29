@@ -34,7 +34,6 @@ impl SophonPatchAssetProperty {
         updater: &Arc<SophonUpdater>,
         patcher: &PatchFn,
         game_dir: &Path,
-        predownload_dir: &Option<PathBuf>,
     ) -> Option<AssetPatch> {
         if self.asset_patch_chunks.is_empty() {
             return None;
@@ -44,12 +43,7 @@ impl SophonPatchAssetProperty {
         let patches = self
             .asset_patch_chunks
             .iter()
-            .map(|(ver_from, patch)| {
-                (
-                    ver_from.clone(),
-                    patch.patch_option(updater, game_dir, predownload_dir),
-                )
-            })
+            .map(|(ver_from, patch)| (ver_from.clone(), patch.patch_option(updater, game_dir)))
             .collect::<BTreeMap<_, _>>();
 
         let mut pre_verification = updater.settings.pre_patch_verification;
@@ -77,12 +71,7 @@ impl SophonPatchAssetProperty {
 }
 
 impl SophonPatchAssetChunk {
-    fn patch_option(
-        &self,
-        updater: &Arc<SophonUpdater>,
-        game_dir: &Path,
-        predownload_dir: &Option<PathBuf>,
-    ) -> AssetPatchOption {
+    fn patch_option(&self, updater: &Arc<SophonUpdater>, game_dir: &Path) -> AssetPatchOption {
         let original_file = if self.original_file_name.is_empty() {
             None
         } else {
@@ -100,7 +89,9 @@ impl SophonPatchAssetChunk {
         AssetPatchOption {
             original_file,
             patch_dl,
-            predownload_file: predownload_dir
+            predownload_file: updater
+                .settings
+                .predownload_dir
                 .as_ref()
                 .map(|pre_dir| pre_dir.join(&self.patch_name)),
         }

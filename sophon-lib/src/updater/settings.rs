@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use futures::{FutureExt, future::BoxFuture};
 use reqwest::Client;
@@ -85,6 +85,11 @@ pub struct SophonUpdaterSettings {
     ///
     /// Default value: 512 [MiB](https://en.wikipedia.org/wiki/Binary_prefix) (512 * 1024 * 1024)
     pub total_buffer_limit: usize,
+
+    /// Folder where predownload files should be stored and searched for
+    ///
+    /// Default: None
+    pub predownload_dir: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for SophonUpdaterSettings {
@@ -134,6 +139,7 @@ impl Default for SophonUpdaterSettings {
             remove_unused: true,
             unused_verification: VerificationLevel::None,
             total_buffer_limit: 512 * 1024 * 1024,
+            predownload_dir: None,
         }
     }
 }

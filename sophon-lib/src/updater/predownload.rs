@@ -1,6 +1,6 @@
 use std::{
     collections::HashSet,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
@@ -24,9 +24,13 @@ impl SophonUpdater {
     /// Simply downloads the patch files into the directory
     pub async fn predownload(
         self: Arc<Self>,
-        predownload_dir: PathBuf,
         message_sink: Arc<dyn Fn(Message) + Send + Sync>,
     ) -> Result<(), UpdateError> {
+        let predownload_dir = self
+            .settings
+            .predownload_dir
+            .as_ref()
+            .ok_or(UpdateError::PredownloadDirUnset)?;
         let counter = self.counter(message_sink);
         let latest_version = self.diff.latest_version().to_string();
 
@@ -38,7 +42,7 @@ impl SophonUpdater {
             .iter()
             .filter_map(|asset| asset.asset_patch_chunks.get(&latest_version))
             .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
-            .map(|chunk| chunk.to_combo_download(&self, &predownload_dir))
+            .map(|chunk| chunk.to_combo_download(&self, predownload_dir))
             .collect::<Vec<_>>();
 
         let total_download = downloads.iter().map(|chunk| chunk.size).sum();

@@ -27,6 +27,9 @@ pub enum UpdateError {
 
     #[error("No patch function set")]
     NoPatchFunction,
+
+    #[error("Predownload dir is not set")]
+    PredownloadDirUnset,
 }
 
 // Some parts wrap reqwest errors using [`std::io::Error::other`] so handle that here
