@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
 };
 
+use futures::FutureExt;
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufReader},
@@ -142,7 +143,7 @@ impl AssetPatch {
         self.target_path.with_added_extension("tmp")
     }
 
-    #[tracing::instrument(level = Level::ERROR, err, skip(self, retries_count, counter), fields(file = ?self.target_path))]
+    #[tracing::instrument(level = Level::ERROR, err, skip_all, fields(file = ?self.target_path))]
     pub(crate) async fn patch(
         self,
         retries_count: usize,
@@ -154,7 +155,11 @@ impl AssetPatch {
             .expect("self.target_path cannot be a path that terminates in a root or prefix or be an empty string");
         tokio::fs::create_dir_all(&parent_dir).await?;
 
-        let res = with_retries(|| self.clone().try_patch(), retries_count).await;
+        let res = with_retries(
+            || tokio::spawn(self.clone().try_patch()).map(|res| res.expect("task panicked!")),
+            retries_count,
+        )
+        .await;
 
         res.inspect(|_| counter.file_patched())
     }

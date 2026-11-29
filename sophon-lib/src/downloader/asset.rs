@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use futures::{StreamExt, stream::FuturesOrdered};
+use futures::{FutureExt, StreamExt, stream::FuturesOrdered};
 use tokio::{
     fs::File,
     io::{AsyncSeekExt, AsyncWriteExt},
@@ -69,7 +69,14 @@ impl AssetDownload {
             .expect("self.target_path cannot be a path that terminates in a root or prefix or be an empty string");
         tokio::fs::create_dir_all(&parent_dir).await?;
 
-        let res = with_retries(|| self.clone().try_download(counter.clone()), retries_count).await;
+        let res = with_retries(
+            || {
+                tokio::spawn(self.clone().try_download(counter.clone()))
+                    .map(|res| res.expect("task panicked!"))
+            },
+            retries_count,
+        )
+        .await;
 
         res.inspect(|_| counter.file_downloaded())
     }

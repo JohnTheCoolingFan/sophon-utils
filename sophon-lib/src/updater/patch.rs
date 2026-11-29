@@ -1,9 +1,10 @@
 use std::{range::RangeInclusive, sync::Arc};
 
 use bytes::Bytes;
+use futures::FutureExt;
 use reqwest::header::RANGE;
 use tokio::sync::OwnedSemaphorePermit;
-use tracing::{Instrument, Level};
+use tracing::Level;
 
 use crate::{
     api::protos::SophonPatchAssetChunk,
@@ -50,13 +51,17 @@ impl PatchDownload {
         self.range.last - self.range.start + 1
     }
 
+    fn download_range_header(&self) -> String {
+        format!("bytes={}-{}", self.range.start, self.range.last)
+    }
+
     #[tracing::instrument(level = Level::ERROR, err, skip(self), fields(url = self.url))]
     pub(crate) async fn download(&self) -> Result<(Bytes, OwnedSemaphorePermit), UpdateError> {
         let download_permit = self.download_permit().await;
         let buffer_permit = self.buffer_permit().await;
 
         let res = with_retries(
-            || self.clone().try_download(),
+            || tokio::spawn(self.clone().try_download()).map(|res| res.expect("task panicked!")),
             self.updater.settings.download_retries,
         )
         .await;
@@ -66,49 +71,37 @@ impl PatchDownload {
     }
 
     async fn try_download(self) -> Result<Bytes, UpdateError> {
-        let client = self.updater.client.clone();
+        let response = self
+            .updater
+            .client
+            .get(&self.url)
+            .header(RANGE, self.download_range_header())
+            .send()
+            .await?
+            .error_for_status()?;
+        let expected_size = self.download_size();
 
-        let download_span = tracing::error_span!("PatchDownload::try_download", url = self.url);
-
-        tokio::spawn(
-            async move {
-                let response = client
-                    .get(&self.url)
-                    .header(
-                        RANGE,
-                        format!("bytes={}-{}", self.range.start, self.range.last),
-                    )
-                    .send()
-                    .await?
-                    .error_for_status()?;
-                let expected_size = self.download_size();
-
-                if let Some(content_length) = response.content_length() {
-                    if content_length != expected_size {
-                        return Err(UpdateError::ResponseLength {
-                            expected: expected_size,
-                            got: content_length,
-                        });
-                    }
-                } else {
-                    tracing::warn!("No content length on the response!")
-                }
-
-                let patch_body = response.bytes().await?;
-
-                if patch_body.len() as u64 != expected_size {
-                    return Err(UpdateError::ResponseLength {
-                        expected: expected_size,
-                        got: patch_body.len() as u64,
-                    });
-                }
-
-                Ok(patch_body)
+        if let Some(content_length) = response.content_length() {
+            if content_length != expected_size {
+                return Err(UpdateError::ResponseLength {
+                    expected: expected_size,
+                    got: content_length,
+                });
             }
-            .instrument(download_span),
-        )
-        .await
-        .expect("task panicked!")
+        } else {
+            tracing::warn!("No content length on the response!")
+        }
+
+        let patch_body = response.bytes().await?;
+
+        if patch_body.len() as u64 != expected_size {
+            return Err(UpdateError::ResponseLength {
+                expected: expected_size,
+                got: patch_body.len() as u64,
+            });
+        }
+
+        Ok(patch_body)
     }
 
     async fn download_permit(&self) -> OwnedSemaphorePermit {
