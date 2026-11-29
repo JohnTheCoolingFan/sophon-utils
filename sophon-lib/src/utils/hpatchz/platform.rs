@@ -1,5 +1,3 @@
-// Platform-dependent definitions, used both at runtime and in the build script
-
 macro_rules! hpatchz_at {
     ($path:literal) => {
         pub(crate) const HPATCHZ_BINARY: &[u8] = include_bytes!($path);
