@@ -2,12 +2,17 @@ use std::path::{Path, PathBuf};
 
 use tokio::{process::Command, sync::OnceCell};
 
-mod platform;
+pub(crate) const HPATCHZ_BINARY: &[u8] = include_bytes!(cfg_select! {
+    // still possible to run on aarch64 with emulators using binfmts
+    target_os = "linux" => "../../../external/hpatchz/hpatchz-linux-x86_64",
 
-use platform::HPATCHZ_BINARY;
+    target_os = "windows" => "../../../external/hpatchz/hpatchz-windows-x86_64",
 
-use crate::updater::PatchArgs;
-const HPATCHZ_MD5: &str = env!("HPATCHZ_MD5");
+    // apparently multi-arch, neat
+    target_os = "macos" => "../../../external/hpatchz/hpatchz-macos",
+});
+
+use crate::{updater::PatchArgs, utils::hashing::bytes_md5};
 
 /// Save the hpatchz binary to disk if this is run for the first time. Otherwise, just return the
 /// path
@@ -15,7 +20,8 @@ async fn hpatchz_fs_binary() -> std::io::Result<&'static Path> {
     static FLAG: OnceCell<PathBuf> = OnceCell::const_new();
 
     FLAG.get_or_try_init(|| async move {
-        let path = std::env::temp_dir().join(format!("hpatchz-{}", HPATCHZ_MD5));
+        let hpatchz_md5 = bytes_md5(HPATCHZ_BINARY).await;
+        let path = std::env::temp_dir().join(format!("hpatchz-{hpatchz_md5}"));
         save_executable_to(&path).await?;
         Ok(path)
     })
