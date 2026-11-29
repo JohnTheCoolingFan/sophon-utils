@@ -139,6 +139,10 @@ impl SophonDownloaderSettings {
             manifest.assets.sort_unstable_by(|asset_a, asset_b| {
                 (sort_fn)(&asset_a.asset_name, &asset_b.asset_name)
             });
+        } else {
+            manifest
+                .assets
+                .sort_unstable_by_key(|asset| asset.asset_size)
         }
 
         let chunk_semaphore = Arc::new(Semaphore::new(self.concurrent_download_streams));
