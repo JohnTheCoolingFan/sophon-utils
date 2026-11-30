@@ -153,6 +153,11 @@ impl SophonUpdater {
             .flat_map(|unused| &unused.assets)
             .count() as u64;
 
-        ProgressCounter::new(message_sink, total_files, total_unused, 0 /* TODO */)
+        ProgressCounter::new(
+            message_sink,
+            total_files,
+            total_unused,
+            0, /* set during updater init */
+        )
     }
 }
