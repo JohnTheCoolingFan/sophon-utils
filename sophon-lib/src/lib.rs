@@ -29,12 +29,14 @@ pub fn client_builder() -> ClientBuilder {
 }
 
 pub fn prettify_bytes(bytes: u64) -> String {
-    if bytes > 1024 * 1024 * 1024 {
-        format!("{:.2} GiB", bytes as f64 / 1024.0 / 1024.0 / 1024.0)
-    } else if bytes > 1024 * 1024 {
-        format!("{:.2} MiB", bytes as f64 / 1024.0 / 1024.0)
+    if bytes > 1024_u64.pow(4) {
+        format!("{:.2} TiB", bytes as f32 / 1024.0_f32.powi(4))
+    } else if bytes > 1024_u64.pow(3) {
+        format!("{:.2} GiB", bytes as f32 / 1024.0_f32.powi(3))
+    } else if bytes > 1024_u64.pow(2) {
+        format!("{:.2} MiB", bytes as f32 / 1024.0_f32.powi(2))
     } else if bytes > 1024 {
-        format!("{:.2} KiB", bytes as f64 / 1024.0)
+        format!("{:.2} KiB", bytes as f32 / 1024.0)
     } else {
         format!("{:.2} B", bytes)
     }
