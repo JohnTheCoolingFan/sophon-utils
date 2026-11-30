@@ -45,10 +45,6 @@ impl ProgressCounter {
         Self { callback, progress }
     }
 
-    pub(crate) fn new_ignore() -> Self {
-        Self::new(Arc::new(drop), 0, 0, 0)
-    }
-
     pub(crate) fn file_patched(&self) {
         let msg = Message::PatchProgress {
             total: self.progress.total_files,
@@ -92,21 +88,6 @@ impl ProgressCounter {
         self.progress.total_bytes.store(bytes, Relaxed);
         let msg = Message::DownloadProgress {
             total: self.progress.total_bytes.load(Relaxed),
-            progress: self.progress.downloaded.load(Relaxed),
-        };
-        (self.callback)(msg)
-    }
-
-    /// For when the download differs from the that was expected
-    pub(crate) fn adjust_download_total(&self, adjustment: i64) {
-        let abs = adjustment.unsigned_abs();
-        let new_total = if adjustment.is_negative() {
-            self.progress.total_bytes.fetch_sub(abs, Relaxed) - abs
-        } else {
-            self.progress.total_bytes.fetch_add(abs, Relaxed) + abs
-        };
-        let msg = Message::DownloadProgress {
-            total: new_total,
             progress: self.progress.downloaded.load(Relaxed),
         };
         (self.callback)(msg)

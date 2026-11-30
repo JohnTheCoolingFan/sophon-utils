@@ -23,8 +23,6 @@ use crate::{
     utils::hashing::FailedCheck,
 };
 
-// TODO: download progress reporting during normal update
-
 #[derive(Debug, Clone)]
 pub struct PatchArgs {
     pub input: PathBuf,
@@ -58,16 +56,29 @@ impl SophonUpdater {
 
         self.remove_unused(&game_dir, &counter).await?;
 
-        let mut files_stream = futures::stream::iter(
-            self.patch_manifest
-                .patch_assets
-                .iter()
-                .filter_map(|asset| asset.asset_patch(&self, &patcher, &game_dir)),
-        )
-        .map(|asset_patch| asset_patch.patch(self.settings.file_retries, counter.clone()))
-        .buffered(self.settings.concurrent_files);
+        let max_ver = self
+            .patch_manifest
+            .patch_assets
+            .iter()
+            .flat_map(|asset| asset.asset_patch_chunks.keys())
+            .max()
+            .expect("must be non-empty patch manifest");
 
-        while let Some(res) = files_stream.next().await {
+        let assets = self
+            .patch_manifest
+            .patch_assets
+            .iter()
+            .filter_map(|asset| asset.asset_patch(&self, &patcher, &game_dir, max_ver))
+            .collect::<Vec<_>>();
+
+        let total_dl = assets.iter().map(|asset| asset.dl_size).sum();
+        counter.set_download_total(total_dl);
+
+        let mut assets_stream = futures::stream::iter(assets)
+            .map(|asset_patch| asset_patch.patch(self.settings.file_retries, counter.clone()))
+            .buffered(self.settings.concurrent_files);
+
+        while let Some(res) = assets_stream.next().await {
             res?;
         }
 

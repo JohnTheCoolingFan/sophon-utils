@@ -225,7 +225,6 @@ impl StatusFormatStateful {
     }
 
     pub fn updater_update<'a>(self) -> impl Fn(sophon_lib::updater::Message) + Clone + 'a {
-        // TODO: when update has download-based progress reporting, add back the bytes and ETA
         let progress_bar_style = ProgressStyle::default_bar()
             .template("{msg}\n{spinner} [{elapsed_precise}] [{wide_bar}] {bytes_per_sec} {bytes}/{total_bytes} {percent}% {eta}")
             .expect("Template should be valid");

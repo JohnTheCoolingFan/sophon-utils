@@ -35,6 +35,7 @@ impl SophonPatchAssetProperty {
         updater: &Arc<SophonUpdater>,
         patcher: &PatchFn,
         game_dir: &Path,
+        expected_ver: &str,
     ) -> Option<AssetPatch> {
         if self.asset_patch_chunks.is_empty() {
             return None;
@@ -59,6 +60,11 @@ impl SophonPatchAssetProperty {
             pre_verification = VerificationLevel::SizeAndHash;
         }
 
+        let dl_size = patches
+            .get(expected_ver)
+            .map(|patch_option| patch_option.patch_dl.download_size())
+            .unwrap_or(0);
+
         Some(AssetPatch {
             patches,
             patcher: patcher.clone(),
@@ -67,6 +73,7 @@ impl SophonPatchAssetProperty {
             md5: self.asset_hash_md5.clone(),
             verification: updater.settings.file_verification,
             pre_verification,
+            dl_size,
         })
     }
 }
@@ -101,18 +108,13 @@ impl SophonPatchAssetChunk {
 
 #[derive(Clone)]
 pub(crate) struct AssetPatch {
-    /// Different options for patching from different versions (usually 2 versions back at most)
-    ///
-    /// The right one to use can be determined by checking the hash and/or size of the original
-    /// file. If there's no original file, or if the original file length and hash match, download
-    /// from the latest option. Otherwise use the length check and hash check (if length is same
-    /// but md5 is different) to select. If there's only one, just use that. If there's none, why
-    /// is this even instantiated in the first place?
     patches: BTreeMap<String, AssetPatchOption>,
     patcher: PatchFn,
     target_path: PathBuf,
     size: u64,
     md5: String,
+    /// A size to use for download progress counting, based on the "expected" patch option
+    pub(crate) dl_size: u64,
     verification: VerificationLevel,
     pre_verification: VerificationLevel,
 }
@@ -161,7 +163,10 @@ impl AssetPatch {
         )
         .await;
 
-        res.inspect(|_| counter.file_patched())
+        res.inspect(|_| {
+            counter.downloaded(self.dl_size);
+            counter.file_patched();
+        })
     }
 
     pub(crate) async fn try_patch(self) -> Result<(), UpdateError> {
