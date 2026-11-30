@@ -90,6 +90,12 @@ pub struct SophonUpdaterSettings {
     ///
     /// Default: None
     pub predownload_dir: Option<PathBuf>,
+
+    /// Whether to check for available space on the filesystem. Accounts for files already
+    /// downloaded.
+    ///
+    /// Default: true
+    pub check_free_space: bool,
 }
 
 impl std::fmt::Debug for SophonUpdaterSettings {
@@ -140,6 +146,7 @@ impl Default for SophonUpdaterSettings {
             unused_verification: VerificationLevel::None,
             total_buffer_limit: 512 * 1024 * 1024,
             predownload_dir: None,
+            check_free_space: true,
         }
     }
 }

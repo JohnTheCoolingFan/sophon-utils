@@ -72,6 +72,12 @@ pub struct SophonDownloaderSettings {
     ///
     /// Default value: 512 [MiB](https://en.wikipedia.org/wiki/Binary_prefix) (512 * 1024 * 1024)
     pub total_buffer_limit: usize,
+
+    /// Whether to check for available space on the filesystem. Accounts for files already
+    /// downloaded.
+    ///
+    /// Default: true
+    pub check_free_space: bool,
 }
 
 impl std::fmt::Debug for SophonDownloaderSettings {
@@ -87,6 +93,7 @@ impl std::fmt::Debug for SophonDownloaderSettings {
             .field("chunk_verification", &self.chunk_verification)
             .field("file_verification", &self.file_verification)
             .field("total_buffer_limit", &self.total_buffer_limit)
+            .field("check_free_space", &self.check_free_space)
             .finish_non_exhaustive()
     }
 }
@@ -103,6 +110,7 @@ impl Default for SophonDownloaderSettings {
             asset_sort: None,
             asset_filter: None,
             total_buffer_limit: 512 * 1024 * 1024,
+            check_free_space: true,
         }
     }
 }

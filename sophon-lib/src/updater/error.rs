@@ -1,6 +1,9 @@
 use thiserror::Error;
 
-use crate::utils::hashing::FailedCheck;
+use crate::{
+    prettify_bytes,
+    utils::{free_space::FreeSpaceError, hashing::FailedCheck},
+};
 
 #[derive(Debug, Error)]
 pub enum UpdateError {
@@ -30,6 +33,9 @@ pub enum UpdateError {
 
     #[error("Predownload dir is not set")]
     PredownloadDirUnset,
+
+    #[error("Not enough free space, {req_human} is required, {avl_human} is available", req_human = prettify_bytes(*required), avl_human = prettify_bytes(*required))]
+    FreeSpaceUnavailable { required: u64, available: u64 },
 }
 
 // Some parts wrap reqwest errors using [`std::io::Error::other`] so handle that here
@@ -38,6 +44,21 @@ impl From<std::io::Error> for UpdateError {
         match err.downcast::<reqwest::Error>() {
             Ok(err) => Self::Request(err),
             Err(err) => Self::Io(err),
+        }
+    }
+}
+
+impl From<FreeSpaceError> for UpdateError {
+    fn from(value: FreeSpaceError) -> Self {
+        match value {
+            FreeSpaceError::NotEnough {
+                required,
+                available,
+            } => Self::FreeSpaceUnavailable {
+                required,
+                available,
+            },
+            FreeSpaceError::Io(err) => err.into(),
         }
     }
 }

@@ -1,4 +1,5 @@
 pub mod attempts;
+pub(crate) mod free_space;
 pub mod hashing;
 pub(crate) mod hdiff_newfile;
 #[cfg(feature = "vendored-hpatchz")]

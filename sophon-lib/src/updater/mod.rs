@@ -20,7 +20,7 @@ use tokio::sync::Semaphore;
 use crate::{
     api::{protos::SophonPatchProto, schemas::sophon_diff::SophonDiff},
     updater::progress::ProgressCounter,
-    utils::hashing::FailedCheck,
+    utils::{free_space::check_free_space, hashing::FailedCheck},
 };
 
 #[derive(Debug, Clone)]
@@ -55,6 +55,16 @@ impl SophonUpdater {
         let counter = self.counter(message_sink);
 
         self.remove_unused(&game_dir, &counter).await?;
+
+        if self.settings.check_free_space {
+            check_free_space(
+                &game_dir,
+                self.patch_manifest
+                    .patch_assets
+                    .iter()
+                    .map(|asset| (game_dir.join(&asset.asset_name), asset.asset_size)),
+            )?;
+        }
 
         let max_ver = self
             .patch_manifest

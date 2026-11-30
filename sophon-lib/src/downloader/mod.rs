@@ -4,7 +4,10 @@ use futures::prelude::*;
 use reqwest::Client;
 use tokio::sync::Semaphore;
 
-use crate::api::{protos::SophonManifestProto, schemas::sophon_manifests::SophonDownloadInfo};
+use crate::{
+    api::{protos::SophonManifestProto, schemas::sophon_manifests::SophonDownloadInfo},
+    utils::free_space::check_free_space,
+};
 
 mod asset;
 mod chunk;
@@ -42,6 +45,16 @@ impl SophonDownloader {
             self.download_info.stats.compressed_size,
             self.download_info.stats.file_count,
         );
+
+        if self.settings.check_free_space {
+            check_free_space(
+                &game_dir,
+                self.manifest
+                    .assets
+                    .iter()
+                    .map(|asset| (game_dir.join(&asset.asset_name), asset.asset_size)),
+            )?;
+        }
 
         let mut files_stream = futures::stream::iter(self.manifest.assets.iter())
             .map(|asset| {

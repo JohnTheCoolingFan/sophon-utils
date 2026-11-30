@@ -15,7 +15,7 @@ use tracing::Level;
 use crate::{
     api::protos::SophonPatchAssetChunk,
     updater::{Message, SophonUpdater, UpdateError, progress::ProgressCounter},
-    utils::{attempts::with_retries, read_reporter::ReadReporter},
+    utils::{attempts::with_retries, free_space::check_free_space, read_reporter::ReadReporter},
 };
 
 impl SophonUpdater {
@@ -44,6 +44,15 @@ impl SophonUpdater {
             .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
             .map(|chunk| chunk.to_combo_download(&self, predownload_dir))
             .collect::<Vec<_>>();
+
+        if self.settings.check_free_space {
+            check_free_space(
+                predownload_dir,
+                downloads
+                    .iter()
+                    .map(|patch_dl| (&patch_dl.save_path, patch_dl.size)),
+            )?
+        }
 
         let total_download = downloads.iter().map(|chunk| chunk.size).sum();
         counter.set_download_total(total_download);
