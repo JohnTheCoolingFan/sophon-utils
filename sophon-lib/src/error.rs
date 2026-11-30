@@ -20,7 +20,7 @@ pub enum SophonError {
     PathNotMounted(PathBuf),
 
     /// No free space available under specified path
-    #[error("No free space available for specified path: {0:?} (requires {}, available {})", prettify_bytes(*.required), prettify_bytes(*.available))]
+    #[error("No free space available for specified path: {path:?} (requires {req_human}, available {avl_human})", req_human = prettify_bytes(*.required), avl_human = prettify_bytes(*.available))]
     NoSpaceAvailable {
         path: PathBuf,
         required: u64,
