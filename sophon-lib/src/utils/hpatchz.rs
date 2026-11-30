@@ -4,12 +4,12 @@ use tokio::{process::Command, sync::OnceCell};
 
 pub(crate) const HPATCHZ_BINARY: &[u8] = include_bytes!(cfg_select! {
     // still possible to run on aarch64 with emulators using binfmts
-    target_os = "linux" => "../../../external/hpatchz/hpatchz-linux-x86_64",
+    target_os = "linux" => "../../external/hpatchz/hpatchz-linux-x86_64",
 
-    target_os = "windows" => "../../../external/hpatchz/hpatchz-windows-x86_64",
+    target_os = "windows" => "../../external/hpatchz/hpatchz-windows-x86_64",
 
     // apparently multi-arch, neat
-    target_os = "macos" => "../../../external/hpatchz/hpatchz-macos",
+    target_os = "macos" => "../../external/hpatchz/hpatchz-macos",
 });
 
 use crate::{updater::PatchArgs, utils::hashing::bytes_md5};
