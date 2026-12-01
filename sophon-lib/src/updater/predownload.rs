@@ -1,5 +1,6 @@
 use std::{
     collections::HashSet,
+    future::ready,
     path::Path,
     sync::{
         Arc,
@@ -7,7 +8,7 @@ use std::{
     },
 };
 
-use futures::{StreamExt, TryStreamExt};
+use futures::{FutureExt, StreamExt, TryStreamExt};
 use tokio::{fs::File, io::AsyncWriteExt};
 use tokio_util::compat::FuturesAsyncReadCompatExt;
 use tracing::Level;
@@ -15,7 +16,10 @@ use tracing::Level;
 use crate::{
     api::protos::SophonPatchAssetChunk,
     updater::{Message, SophonUpdater, UpdateError, progress::ProgressCounter},
-    utils::{attempts::with_retries, free_space::check_free_space, read_reporter::ReadReporter},
+    utils::{
+        attempts::with_retries, free_space::check_free_space, hashing::FailedCheck,
+        read_reporter::ReadReporter,
+    },
 };
 
 impl SophonUpdater {
@@ -67,6 +71,60 @@ impl SophonUpdater {
 
         download_results.try_collect::<()>().await
     }
+
+    /// Check predownloaded files (at verification level configured in
+    /// [SophonUpdaterSettings::pre_patch_verification]) and return the amount of files that did not
+    /// pass the check and the amount remaining to be downloaded
+    pub async fn check_predownload(self: Arc<Self>) -> Result<PredownloadRemaining, UpdateError> {
+        let predownload_dir = self
+            .settings
+            .predownload_dir
+            .as_ref()
+            .ok_or(UpdateError::PredownloadDirUnset)?;
+
+        let latest_version = self.diff.latest_version().to_string();
+        let mut patch_names = HashSet::new();
+
+        let downloads = self
+            .patch_manifest
+            .patch_assets
+            .iter()
+            .filter_map(|asset| asset.asset_patch_chunks.get(&latest_version))
+            .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
+            .map(|chunk| chunk.to_combo_download(&self, predownload_dir));
+
+        let missing = futures::stream::iter(downloads)
+            .map(|chunk| tokio::spawn(chunk.check_owned()).map(|res| res.expect("task panicked!")))
+            .buffered(self.settings.concurrent_files)
+            .try_filter_map(|(chunk, res)| {
+                ready(if res.is_some() {
+                    Ok(Some(chunk.size))
+                } else {
+                    Ok(None)
+                })
+            })
+            .collect::<Vec<_>>()
+            .await;
+
+        let missing = missing.into_iter().collect::<Result<Vec<_>, _>>()?;
+
+        let files = missing.len() as u64;
+        let bytes = missing.into_iter().sum();
+
+        Ok(PredownloadRemaining { files, bytes })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PredownloadRemaining {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+impl PredownloadRemaining {
+    pub fn is_complete(&self) -> bool {
+        self.files == 0 && self.bytes == 0
+    }
 }
 
 impl SophonPatchAssetChunk {
@@ -114,14 +172,7 @@ impl ComboPatchDownload {
             let mut out_file = match File::create_new(&self.save_path).await {
                 Ok(file) => file,
                 Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if self
-                        .updater
-                        .settings
-                        .pre_patch_verification
-                        .check_file(&self.save_path, self.size, &self.md5)
-                        .await?
-                        .is_none()
-                    {
+                    if self.check_downloaded().await?.is_none() {
                         tracing::debug!(path=?self.save_path, "File already downloaded");
                         return Ok(());
                     } else {
@@ -172,13 +223,7 @@ impl ComboPatchDownload {
             .await
             .inspect_err(|_| counter.download_rollback(downloaded.load(Relaxed)))?;
 
-            if let Some(check_fail) = self
-                .updater
-                .settings
-                .pre_patch_verification
-                .check_file(&self.save_path, self.size, &self.md5)
-                .await?
-            {
+            if let Some(check_fail) = self.check_downloaded().await? {
                 let _ = tokio::fs::remove_file(&self.save_path).await;
                 counter.download_rollback(self.size);
                 Err(UpdateError::PatchCheckFailed(check_fail))
@@ -188,5 +233,18 @@ impl ComboPatchDownload {
         })
         .await
         .expect("task panicked!")
+    }
+
+    async fn check_downloaded(&self) -> Result<Option<FailedCheck>, UpdateError> {
+        self.updater
+            .settings
+            .pre_patch_verification
+            .check_file(&self.save_path, self.size, &self.md5)
+            .await
+            .map_err(Into::into)
+    }
+
+    async fn check_owned(self) -> Result<(Self, Option<FailedCheck>), UpdateError> {
+        self.check_downloaded().await.map(|res| (self, res))
     }
 }

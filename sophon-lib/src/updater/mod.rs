@@ -12,6 +12,7 @@ use std::{
 
 pub use error::UpdateError;
 use futures::StreamExt;
+pub use predownload::PredownloadRemaining;
 pub use progress::Message;
 use reqwest::Client;
 pub use settings::{PatchFn, SophonUpdaterSettings};
