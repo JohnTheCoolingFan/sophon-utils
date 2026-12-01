@@ -7,7 +7,7 @@ use crate::{
     FilterFn, SortFn, VerificationLevel,
     api::{
         ApiContextWrapper, ApiError, protos::SophonManifestProto,
-        schemas::sophon_manifests::SophonDownloadInfo,
+        schemas::download_info::ComponentDownloadInfo,
     },
     downloader::SophonDownloader,
 };
@@ -119,7 +119,7 @@ impl SophonDownloaderSettings {
     /// Fetch the manifest and build the [`SophonDownloader`]
     pub async fn build(
         self,
-        download_info: ApiContextWrapper<'_, SophonDownloadInfo>,
+        download_info: ApiContextWrapper<'_, ComponentDownloadInfo>,
     ) -> Result<Arc<SophonDownloader>, ApiError> {
         let manifest = download_info.as_ref().download_manifest().await?.value;
         let client = download_info.ctx.client.clone();
@@ -132,7 +132,7 @@ impl SophonDownloaderSettings {
     pub fn build_with_manifest(
         self,
         client: Client,
-        download_info: SophonDownloadInfo,
+        download_info: ComponentDownloadInfo,
         mut manifest: SophonManifestProto,
     ) -> Arc<SophonDownloader> {
         let is_compressed = download_info.chunk_download.compression == 1;

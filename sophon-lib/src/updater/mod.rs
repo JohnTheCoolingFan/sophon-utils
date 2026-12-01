@@ -19,7 +19,7 @@ pub use settings::{PatchFn, SophonUpdaterSettings};
 use tokio::sync::Semaphore;
 
 use crate::{
-    api::{protos::SophonPatchProto, schemas::sophon_diff::SophonDiff},
+    api::{protos::SophonPatchProto, schemas::patch_info::DiffInfo},
     updater::progress::ProgressCounter,
     utils::{free_space::check_free_space, hashing::FailedCheck},
 };
@@ -35,7 +35,7 @@ pub struct PatchArgs {
 pub struct SophonUpdater {
     settings: SophonUpdaterSettings,
     client: Client,
-    diff: SophonDiff,
+    diff: DiffInfo,
     patch_manifest: SophonPatchProto,
     download_semaphore: Arc<Semaphore>,
     buffer_semaphore: Arc<Semaphore>,

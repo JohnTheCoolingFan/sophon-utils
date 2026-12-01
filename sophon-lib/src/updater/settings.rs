@@ -7,7 +7,7 @@ use tokio::sync::Semaphore;
 use crate::{
     FilterFn, SortFn, VerificationLevel,
     api::{
-        ApiContextWrapper, ApiError, protos::SophonPatchProto, schemas::sophon_diff::SophonDiff,
+        ApiContextWrapper, ApiError, protos::SophonPatchProto, schemas::patch_info::DiffInfo,
     },
     updater::{PatchArgs, SophonUpdater},
 };
@@ -155,7 +155,7 @@ impl SophonUpdaterSettings {
     /// Fetch the manifest and build the [`SophonUpdater`]
     pub async fn build(
         self,
-        diff: ApiContextWrapper<'_, SophonDiff>,
+        diff: ApiContextWrapper<'_, DiffInfo>,
     ) -> Result<Arc<SophonUpdater>, ApiError> {
         let manifest = diff.as_ref().patch_manifest().await?.value;
         let client = diff.ctx.client.clone();
@@ -168,7 +168,7 @@ impl SophonUpdaterSettings {
     pub fn build_with_manifest(
         self,
         client: Client,
-        diff: SophonDiff,
+        diff: DiffInfo,
         mut manifest: SophonPatchProto,
     ) -> Arc<SophonUpdater> {
         if let Some(filter_fn) = &self.asset_filter {

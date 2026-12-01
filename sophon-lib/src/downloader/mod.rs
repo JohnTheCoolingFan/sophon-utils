@@ -5,7 +5,7 @@ use reqwest::Client;
 use tokio::sync::Semaphore;
 
 use crate::{
-    api::{protos::SophonManifestProto, schemas::sophon_manifests::SophonDownloadInfo},
+    api::{protos::SophonManifestProto, schemas::download_info::ComponentDownloadInfo},
     utils::free_space::check_free_space,
 };
 
@@ -27,7 +27,7 @@ pub use settings::SophonDownloaderSettings;
 #[derive(Debug)]
 pub struct SophonDownloader {
     client: Client,
-    download_info: SophonDownloadInfo,
+    download_info: ComponentDownloadInfo,
     manifest: SophonManifestProto,
     settings: SophonDownloaderSettings,
     chunk_semaphore: Arc<Semaphore>,

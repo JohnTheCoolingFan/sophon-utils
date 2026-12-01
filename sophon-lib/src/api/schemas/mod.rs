@@ -1,15 +1,15 @@
+use download_info::DownloadInfo;
+use patch_info::DiffInfo;
 use serde::{Deserialize, Serialize};
-use sophon_diff::SophonDiff;
-use sophon_manifests::SophonDownloadInfo;
 
 use crate::api::ApiError;
 
+pub mod download_info;
 pub mod game_branches;
 pub mod game_configs;
-pub mod game_scan_info;
+pub mod game_scan;
 pub mod package;
-pub mod sophon_diff;
-pub mod sophon_manifests;
+pub mod patch_info;
 
 /// Deserialization helper for handling the additional error reporting layer in the API
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +34,6 @@ impl<T> ApiResponse<T> {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DownloadOrDiff {
-    Download(SophonDownloadInfo),
-    Patch(SophonDiff),
+    Download(DownloadInfo),
+    Patch(DiffInfo),
 }

@@ -119,7 +119,7 @@ impl<'ctx, T> ApiContextWrapper<'ctx, T> {
         }
     }
 
-    pub async fn map_async<Fut: Future, F: FnOnce(T) -> Fut>(
+    pub async fn then<Fut: Future, F: FnOnce(T) -> Fut>(
         self,
         f: F,
     ) -> ApiContextWrapper<'ctx, Fut::Output> {

@@ -3,7 +3,7 @@ use std::time::Duration;
 use clap::ValueEnum;
 use indicatif::{ProgressBar, ProgressStyle};
 use sophon_lib::{
-    api::schemas::{sophon_diff::SophonDiffs, sophon_manifests::SophonDownloads},
+    api::schemas::{download_info::Downloads, patch_info::Diffs},
     downloader::RepairProgress,
 };
 
@@ -76,7 +76,7 @@ impl StatusFormatStateful {
         }
     }
 
-    pub fn dl_info(&self, dl_info: &SophonDownloads) -> Result<(), String> {
+    pub fn dl_info(&self, dl_info: &Downloads) -> Result<(), String> {
         match &self.0 {
             StatusFormatStateInner::ProgressBar(_) => {
                 dl_info.pretty_print(0);
@@ -99,7 +99,7 @@ impl StatusFormatStateful {
         }
     }
 
-    pub fn repair_info(&self, dl_info: &SophonDownloads) -> Result<(), String> {
+    pub fn repair_info(&self, dl_info: &Downloads) -> Result<(), String> {
         match &self.0 {
             StatusFormatStateInner::ProgressBar(_) => {
                 dl_info.pretty_print(0);
@@ -122,7 +122,7 @@ impl StatusFormatStateful {
         }
     }
 
-    pub fn update_info(&self, upd_info: &SophonDiffs) -> Result<(), String> {
+    pub fn update_info(&self, upd_info: &Diffs) -> Result<(), String> {
         match &self.0 {
             StatusFormatStateInner::ProgressBar(_) => {
                 upd_info.pretty_print(0);

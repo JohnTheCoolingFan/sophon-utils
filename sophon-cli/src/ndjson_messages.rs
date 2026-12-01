@@ -4,11 +4,11 @@ use serde::Serialize;
 pub enum NdJsonMessage<'a> {
     Message(&'a str),
     Failure(&'a str),
-    DownloadInfo(&'a sophon_lib::api::schemas::sophon_manifests::SophonDownloads),
+    DownloadInfo(&'a sophon_lib::api::schemas::download_info::Downloads),
     Download(sophon_lib::downloader::Message),
-    RepairInfo(&'a sophon_lib::api::schemas::sophon_manifests::SophonDownloads),
+    RepairInfo(&'a sophon_lib::api::schemas::download_info::Downloads),
     Repair(sophon_lib::downloader::RepairProgress),
-    UpdateInfo(&'a sophon_lib::api::schemas::sophon_diff::SophonDiffs),
+    UpdateInfo(&'a sophon_lib::api::schemas::patch_info::Diffs),
     Update(sophon_lib::updater::Message),
 }
 

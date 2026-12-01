@@ -11,7 +11,7 @@ use sophon_lib::{
     api::{
         ApiContext, ApiContextWrapper, ApiError,
         protos::{SophonManifestProto, SophonPatchProto},
-        schemas::game_scan_info::ScanInfo,
+        schemas::game_scan::ScanInfo,
     },
 };
 

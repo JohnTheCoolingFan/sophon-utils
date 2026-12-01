@@ -5,20 +5,14 @@ use sophon_lib::api::{
         SophonPatchAssetChunk, SophonPatchAssetProperty, SophonPatchProto, SophonUnusedAssetFile,
     },
     schemas::{
-        game_branches::{GameBranchInfo, GameBranches},
+        download_info::{ComponentDownloadInfo, DownloadInfo, Downloads, Manifest, ManifestStats},
+        game_branches::{GameBranch, GameBranches},
         game_configs::{GameConfigs, GameLaunchConfig},
-        game_scan_info::{GameExeHash, GameScanInfo, ScanInfo},
+        game_scan::{GameExeHash, GameScanInfo, ScanInfo},
         package::PackageInfo,
-        sophon_diff::{SophonDiff, SophonDiffs},
-        sophon_manifests::{
-            DownloadInfo, Manifest, ManifestStats, SophonDownloadInfo, SophonDownloads,
-        },
+        patch_info::{DiffInfo, Diffs},
     },
 };
-
-fn prettify_bytes_str(bytes_str: &str) -> String {
-    HumanBytes(bytes_str.parse().expect("Valid number returned by the API")).to_string()
-}
 
 pub trait PrettyPrint {
     fn pretty_print(&self, verbosity: u8);
@@ -34,7 +28,7 @@ impl PrettyPrint for GameBranches {
     }
 }
 
-impl PrettyPrint for GameBranchInfo {
+impl PrettyPrint for GameBranch {
     fn pretty_print(&self, verbosity: u8) {
         println!("Game codename: {}", self.game.biz);
         println!("Branch id: `{}`", self.game.id);
@@ -79,7 +73,7 @@ impl PrettyPrint for PackageInfo {
     }
 }
 
-impl PrettyPrint for SophonDownloads {
+impl PrettyPrint for Downloads {
     fn pretty_print(&self, verbosity: u8) {
         println!("Build id: {}", self.build_id);
         println!("  Version tag: {}", self.tag);
@@ -96,7 +90,7 @@ impl PrettyPrint for SophonDownloads {
     }
 }
 
-impl PrettyPrint for SophonDownloadInfo {
+impl PrettyPrint for ComponentDownloadInfo {
     fn pretty_print(&self, verbosity: u8) {
         println!("Name: {}", self.category_name);
         println!("  Matching id: {}", self.matching_field);
@@ -283,7 +277,7 @@ impl PrettyPrint for SophonManifestAssetChunk {
     }
 }
 
-impl PrettyPrint for SophonDiffs {
+impl PrettyPrint for Diffs {
     fn pretty_print(&self, verbosity: u8) {
         println!("Build id: {}", self.build_id);
         println!("  Patch id: {}", self.patch_id);
@@ -301,7 +295,7 @@ impl PrettyPrint for SophonDiffs {
     }
 }
 
-impl PrettyPrint for SophonDiff {
+impl PrettyPrint for DiffInfo {
     fn pretty_print(&self, verbosity: u8) {
         println!("Name: {}", self.category_name);
         println!("  Matching id: {}", self.matching_field);

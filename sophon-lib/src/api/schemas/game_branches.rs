@@ -10,7 +10,7 @@ use crate::api::{
 /// See also methods on [`ApiContextWrapper<&GameBranches>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameBranches {
-    pub game_branches: Vec<GameBranchInfo>,
+    pub game_branches: Vec<GameBranch>,
 }
 
 impl ApiContext {
@@ -41,7 +41,7 @@ impl GameBranches {
         }
     }
 
-    pub fn get_game_branch_by_id_or_biz_latest(&self, id_or_biz: &str) -> Option<&GameBranchInfo> {
+    pub fn get_game_branch_by_id_or_biz_latest(&self, id_or_biz: &str) -> Option<&GameBranch> {
         self.get_game_branches_by_id_or_biz(id_or_biz, None)
             .max_by_key(|branch| {
                 &branch
@@ -83,7 +83,7 @@ impl<'ctx, 'a> ApiContextWrapper<'ctx, &'a GameBranches> {
     pub fn branch_latest(
         &self,
         id_or_biz: &str,
-    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranchInfo>> {
+    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranch>> {
         self.map(|branches| branches.get_game_branch_by_id_or_biz_latest(id_or_biz))
             .into()
     }
@@ -92,7 +92,7 @@ impl<'ctx, 'a> ApiContextWrapper<'ctx, &'a GameBranches> {
         &self,
         id_or_biz: &str,
         version: &str,
-    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranchInfo>> {
+    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranch>> {
         self.map(|branches| {
             branches
                 .get_game_branches_by_id_or_biz(id_or_biz, Some(version))
@@ -105,7 +105,7 @@ impl<'ctx, 'a> ApiContextWrapper<'ctx, &'a GameBranches> {
         &self,
         id_or_biz: &str,
         version: Option<&str>,
-    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranchInfo>> {
+    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranch>> {
         version
             .map(|version| self.branch_version(id_or_biz, version))
             .unwrap_or_else(|| self.branch_latest(id_or_biz))
@@ -124,7 +124,7 @@ impl<'ctx, 'a> ApiContextWrapper<'ctx, GameBranches> {
     pub fn branch_latest(
         &'a self,
         id_or_biz: &str,
-    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranchInfo>> {
+    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranch>> {
         self.as_ref().branch_latest(id_or_biz)
     }
 
@@ -132,7 +132,7 @@ impl<'ctx, 'a> ApiContextWrapper<'ctx, GameBranches> {
         &'a self,
         id_or_biz: &str,
         version: &str,
-    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranchInfo>> {
+    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranch>> {
         self.as_ref().branch_version(id_or_biz, version)
     }
 
@@ -140,7 +140,7 @@ impl<'ctx, 'a> ApiContextWrapper<'ctx, GameBranches> {
         &'a self,
         id_or_biz: &str,
         version: Option<&str>,
-    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranchInfo>> {
+    ) -> Option<ApiContextWrapper<'ctx, &'a GameBranch>> {
         self.as_ref().branch_latest_or_version(id_or_biz, version)
     }
 
@@ -154,7 +154,7 @@ impl<'ctx, 'a> ApiContextWrapper<'ctx, GameBranches> {
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GameBranchInfo {
+pub struct GameBranch {
     pub game: Game,
     pub main: Option<PackageInfo>,
     pub pre_download: Option<PackageInfo>,
@@ -173,11 +173,11 @@ pub struct Game {
 pub struct GameBranchesIter<'a, 'b> {
     id_or_biz: &'a str,
     version: Option<&'a str>,
-    iter: std::slice::Iter<'b, GameBranchInfo>,
+    iter: std::slice::Iter<'b, GameBranch>,
 }
 
 impl<'a, 'b> Iterator for GameBranchesIter<'a, 'b> {
-    type Item = &'b GameBranchInfo;
+    type Item = &'b GameBranch;
 
     fn next(&mut self) -> Option<Self::Item> {
         self.iter.find(|branch| {

@@ -7,8 +7,8 @@ use crate::{
         ApiContextWrapper,
         schemas::{
             game_branches::{GameBranches, GameBranchesIter},
-            sophon_diff::SophonDiffs,
-            sophon_manifests::SophonDownloads,
+            patch_info::Diffs,
+            download_info::Downloads,
         },
     },
     utils::version::Version,
@@ -91,9 +91,9 @@ impl<'ctx> ApiContextWrapper<'ctx, &PackageInfo> {
     }
 
     crate::api::api_wrapper_methods! {
-        downloads(get, url = downloads_url()) -> SophonDownloads,
+        downloads(get, url = downloads_url()) -> Downloads,
         downloads_raw(get, raw, url = downloads_url()) -> String,
-        diffs(post, url = diffs_url()) -> SophonDiffs,
+        diffs(post, url = diffs_url()) -> Diffs,
         diffs_raw(post, url = diffs_url()) -> String
     }
 }

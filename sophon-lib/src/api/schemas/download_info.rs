@@ -13,27 +13,27 @@ use crate::{
 /// See also [`ApiContextWrapper<&SophonDownloads>`]
 #[serde_as]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SophonDownloads {
+pub struct Downloads {
     pub build_id: String,
     #[serde_as(as = "DisplayFromStr")]
     pub tag: Version,
-    pub manifests: Vec<SophonDownloadInfo>,
+    pub manifests: Vec<ComponentDownloadInfo>,
 }
 
-impl SophonDownloads {
+impl Downloads {
     /// `matching_field` is usually either `game` or one of the voiceover language options
-    pub fn get_manifests_for(&self, matching_field: &str) -> Option<&SophonDownloadInfo> {
+    pub fn get_manifests_for(&self, matching_field: &str) -> Option<&ComponentDownloadInfo> {
         self.manifests
             .iter()
             .find(|manifest| manifest.matching_field == matching_field)
     }
 }
 
-impl<'ctx> ApiContextWrapper<'ctx, &SophonDownloads> {
+impl<'ctx> ApiContextWrapper<'ctx, &Downloads> {
     pub fn for_component(
         &self,
         matching_field: &str,
-    ) -> Option<ApiContextWrapper<'ctx, &SophonDownloadInfo>> {
+    ) -> Option<ApiContextWrapper<'ctx, &ComponentDownloadInfo>> {
         self.map(|downloads| downloads.get_manifests_for(matching_field))
             .into()
     }
@@ -43,7 +43,7 @@ impl<'ctx> ApiContextWrapper<'ctx, &SophonDownloads> {
 ///
 /// See also [`ApiContextWrapper<&SophonDownloadInfo>`]
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SophonDownloadInfo {
+pub struct ComponentDownloadInfo {
     pub category_id: String,
     pub category_name: String,
     pub matching_field: String,
@@ -54,7 +54,7 @@ pub struct SophonDownloadInfo {
     pub deduplicated_stats: ManifestStats,
 }
 
-impl SophonDownloadInfo {
+impl ComponentDownloadInfo {
     fn manifest_url(&self) -> String {
         let url_prefix = &self.manifest_download.url_prefix;
         let url_suffix = &self.manifest_download.url_suffix;
@@ -75,7 +75,7 @@ impl SophonDownloadInfo {
     }
 }
 
-impl<'ctx> ApiContextWrapper<'ctx, &SophonDownloadInfo> {
+impl<'ctx> ApiContextWrapper<'ctx, &ComponentDownloadInfo> {
     crate::api::api_wrappers_forward! {
         download_manifest: SophonManifestProto,
         download_manifest_raw: Bytes
