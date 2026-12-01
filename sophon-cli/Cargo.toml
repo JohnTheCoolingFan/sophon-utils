@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 rust-version = "1.94.1"
 
 [dependencies]
-sophon-lib = { version = "0.1.0", path = "../sophon-lib" }
+sophon-lib = { version = "0.3.0", path = "../sophon-lib" }
 
 atty = "0.2.14"
 clap = { version = "4.5.47", features = ["derive"] }
