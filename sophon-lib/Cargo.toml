@@ -7,7 +7,7 @@ rust-version = "1.95.0"
 
 [features]
 default = ["vendored-hpatchz"]
-vendored-hpatchz = []
+vendored-hpatchz = ["tokio/process"]
 paimon = ["dep:paimon"]
 extra-logs = []
 
