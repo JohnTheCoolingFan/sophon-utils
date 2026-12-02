@@ -10,7 +10,6 @@ use crate::{
         ApiContextWrapper, ApiError, protos::SophonManifestProto,
         schemas::download_info::ComponentDownloadInfo,
     },
-    client_builder,
     downloader::SophonDownloader,
 };
 

@@ -69,13 +69,6 @@ impl StatusFormatStateful {
         }
     }
 
-    pub fn is_finished(&self) -> bool {
-        match &self.0 {
-            StatusFormatStateInner::ProgressBar(pb) => pb.is_finished(),
-            StatusFormatStateInner::NdJson => true,
-        }
-    }
-
     pub fn dl_info(&self, dl_info: &Downloads) -> Result<(), String> {
         match &self.0 {
             StatusFormatStateInner::ProgressBar(_) => {
@@ -167,12 +160,9 @@ impl StatusFormatStateful {
     }
 
     fn download_msg_progressbar(progress_bar: &ProgressBar, msg: sophon_lib::downloader::Message) {
-        match msg {
-            sophon_lib::downloader::Message::DownloadProgress { progress, total } => {
-                progress_bar.set_length(total);
-                progress_bar.set_position(progress);
-            }
-            _ => {}
+        if let sophon_lib::downloader::Message::DownloadProgress { progress, total } = msg {
+            progress_bar.set_length(total);
+            progress_bar.set_position(progress);
         }
     }
 
