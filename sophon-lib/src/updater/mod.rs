@@ -35,8 +35,7 @@ pub struct PatchArgs {
 pub struct SophonUpdater {
     settings: SophonUpdaterSettings,
     client: Client,
-    diff: DiffInfo,
-    patch_manifest: SophonPatchProto,
+    diffs: Vec<(DiffInfo, SophonPatchProto)>,
     download_semaphore: Arc<Semaphore>,
     buffer_semaphore: Arc<Semaphore>,
 }
@@ -58,28 +57,25 @@ impl SophonUpdater {
         self.remove_unused(&game_dir, &counter).await?;
 
         if self.settings.check_free_space {
-            check_free_space(
-                &game_dir,
-                self.patch_manifest
+            let paths = self.diffs.iter().flat_map(|(_, manifest)| {
+                manifest
                     .patch_assets
                     .iter()
-                    .map(|asset| (game_dir.join(&asset.asset_name), asset.asset_size)),
-            )?;
+                    .map(|asset| (game_dir.join(&asset.asset_name), asset.asset_size))
+            });
+            check_free_space(&game_dir, paths)?;
         }
 
-        let max_ver = self
-            .patch_manifest
-            .patch_assets
-            .iter()
-            .flat_map(|asset| asset.asset_patch_chunks.keys())
-            .max()
-            .expect("must be non-empty patch manifest");
+        let max_ver = self.max_ver();
 
         let assets = self
-            .patch_manifest
-            .patch_assets
+            .diffs
             .iter()
-            .filter_map(|asset| asset.asset_patch(&self, &patcher, &game_dir, max_ver))
+            .flat_map(|(diff_info, manifest)| {
+                manifest.patch_assets.iter().filter_map(|asset| {
+                    asset.asset_patch(&self, diff_info, &patcher, &game_dir, max_ver)
+                })
+            })
             .collect::<Vec<_>>();
 
         let total_dl = assets.iter().map(|asset| asset.dl_size).sum();
@@ -103,9 +99,9 @@ impl SophonUpdater {
     ) -> Result<(), UpdateError> {
         // removing files should be fast, no need for concurrency?
         for unused_asset in self
-            .patch_manifest
-            .unused_assets
-            .values()
+            .diffs
+            .iter()
+            .flat_map(|(_, manifest)| manifest.unused_assets.values())
             .flat_map(|unused| &unused.assets)
         {
             let unused_file_path = game_dir.join(&unused_asset.file_name);
@@ -142,17 +138,22 @@ impl SophonUpdater {
 
     fn counter(&self, message_sink: Arc<dyn Fn(Message) + Send + Sync>) -> ProgressCounter {
         let total_files = self
-            .patch_manifest
-            .patch_assets
+            .diffs
             .iter()
+            .flat_map(|(_, manifest)| manifest.patch_assets.iter())
             .filter(|asset| !asset.asset_patch_chunks.is_empty())
             .count() as u64;
         let total_unused = self
-            .patch_manifest
-            .unused_assets
-            .values()
-            .flat_map(|unused| &unused.assets)
-            .count() as u64;
+            .diffs
+            .iter()
+            .map(|(_, manifest)| {
+                manifest
+                    .unused_assets
+                    .values()
+                    .map(|unused| unused.assets.len() as u64)
+                    .sum::<u64>()
+            })
+            .sum();
 
         ProgressCounter::new(
             message_sink,
@@ -160,5 +161,18 @@ impl SophonUpdater {
             total_unused,
             0, /* set during updater init */
         )
+    }
+
+    fn max_ver(&self) -> &str {
+        self.diffs
+            .iter()
+            .flat_map(|(_, manifest)| {
+                manifest
+                    .patch_assets
+                    .iter()
+                    .flat_map(|asset| asset.asset_patch_chunks.keys())
+            })
+            .max()
+            .expect("must be non-empty patch manifest")
     }
 }

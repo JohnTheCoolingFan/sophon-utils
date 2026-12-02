@@ -14,7 +14,7 @@ use tokio_util::compat::FuturesAsyncReadCompatExt;
 use tracing::Level;
 
 use crate::{
-    api::protos::SophonPatchAssetChunk,
+    api::{protos::SophonPatchAssetChunk, schemas::patch_info::DiffInfo},
     updater::{Message, SophonUpdater, UpdateError, progress::ProgressCounter},
     utils::{
         attempts::with_retries, free_space::check_free_space, hashing::FailedCheck,
@@ -36,17 +36,22 @@ impl SophonUpdater {
             .as_ref()
             .ok_or(UpdateError::PredownloadDirUnset)?;
         let counter = self.counter(message_sink);
-        let latest_version = self.diff.latest_version().to_string();
+        let latest_version = self.max_ver();
 
         let mut patch_names = HashSet::new();
 
         let mut downloads = self
-            .patch_manifest
-            .patch_assets
+            .diffs
             .iter()
-            .filter_map(|asset| asset.asset_patch_chunks.get(&latest_version))
-            .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
-            .map(|chunk| chunk.to_combo_download(&self, predownload_dir))
+            .flat_map(|(diff_info, manifest)| {
+                manifest
+                    .patch_assets
+                    .iter()
+                    .filter_map(|asset| asset.asset_patch_chunks.get(latest_version))
+                    .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
+                    .map(|chunk| chunk.to_combo_download(&self, diff_info, predownload_dir))
+                    .collect::<Vec<_>>()
+            })
             .collect::<Vec<_>>();
 
         if self.settings.check_free_space {
@@ -82,16 +87,18 @@ impl SophonUpdater {
             .as_ref()
             .ok_or(UpdateError::PredownloadDirUnset)?;
 
-        let latest_version = self.diff.latest_version().to_string();
+        let latest_version = self.max_ver();
         let mut patch_names = HashSet::new();
 
-        let downloads = self
-            .patch_manifest
-            .patch_assets
-            .iter()
-            .filter_map(|asset| asset.asset_patch_chunks.get(&latest_version))
-            .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
-            .map(|chunk| chunk.to_combo_download(&self, predownload_dir));
+        let downloads = self.diffs.iter().flat_map(|(diff_info, manifest)| {
+            manifest
+                .patch_assets
+                .iter()
+                .filter_map(|asset| asset.asset_patch_chunks.get(latest_version))
+                .filter(|chunk| patch_names.insert(chunk.patch_name.clone()))
+                .map(|chunk| chunk.to_combo_download(&self, diff_info, predownload_dir))
+                .collect::<Vec<_>>()
+        });
 
         let missing = futures::stream::iter(downloads)
             .map(|chunk| tokio::spawn(chunk.check_owned()).map(|res| res.expect("task panicked!")))
@@ -131,12 +138,12 @@ impl SophonPatchAssetChunk {
     fn to_combo_download(
         &self,
         updater: &Arc<SophonUpdater>,
+        diff_info: &DiffInfo,
         save_dir: &Path,
     ) -> ComboPatchDownload {
         ComboPatchDownload {
             updater: updater.clone(),
-            url: updater
-                .diff
+            url: diff_info
                 .diff_download
                 .download_url(&self.patch_name)
                 .into_boxed_str(),

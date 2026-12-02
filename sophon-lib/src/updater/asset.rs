@@ -16,7 +16,10 @@ use tracing::Level;
 
 use crate::{
     SizeAndHash, VerificationLevel,
-    api::protos::{SophonPatchAssetChunk, SophonPatchAssetProperty},
+    api::{
+        protos::{SophonPatchAssetChunk, SophonPatchAssetProperty},
+        schemas::patch_info::DiffInfo,
+    },
     updater::{
         PatchArgs, PatchFn, SophonUpdater, UpdateError, patch::PatchDownload,
         progress::ProgressCounter,
@@ -33,6 +36,7 @@ impl SophonPatchAssetProperty {
     pub(crate) fn asset_patch(
         &self,
         updater: &Arc<SophonUpdater>,
+        diff_info: &DiffInfo,
         patcher: &PatchFn,
         game_dir: &Path,
         expected_ver: &str,
@@ -45,7 +49,12 @@ impl SophonPatchAssetProperty {
         let patches = self
             .asset_patch_chunks
             .iter()
-            .map(|(ver_from, patch)| (ver_from.clone(), patch.patch_option(updater, game_dir)))
+            .map(|(ver_from, patch)| {
+                (
+                    ver_from.clone(),
+                    patch.patch_option(updater, diff_info, game_dir),
+                )
+            })
             .collect::<BTreeMap<_, _>>();
 
         let mut pre_verification = updater.settings.pre_patch_verification;
@@ -79,7 +88,12 @@ impl SophonPatchAssetProperty {
 }
 
 impl SophonPatchAssetChunk {
-    fn patch_option(&self, updater: &Arc<SophonUpdater>, game_dir: &Path) -> AssetPatchOption {
+    fn patch_option(
+        &self,
+        updater: &Arc<SophonUpdater>,
+        diff_info: &DiffInfo,
+        game_dir: &Path,
+    ) -> AssetPatchOption {
         let original_file = if self.original_file_name.is_empty() {
             None
         } else {
@@ -92,7 +106,7 @@ impl SophonPatchAssetChunk {
             ))
         };
 
-        let patch_dl = self.patch_download(updater);
+        let patch_dl = self.patch_download(updater, diff_info);
 
         AssetPatchOption {
             original_file,

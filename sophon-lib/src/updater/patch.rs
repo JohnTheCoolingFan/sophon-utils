@@ -7,19 +7,18 @@ use tokio::sync::OwnedSemaphorePermit;
 use tracing::Level;
 
 use crate::{
-    api::protos::SophonPatchAssetChunk,
+    api::{protos::SophonPatchAssetChunk, schemas::patch_info::DiffInfo},
     updater::{SophonUpdater, UpdateError},
     utils::attempts::with_retries,
 };
 
 impl SophonPatchAssetChunk {
-    pub(crate) fn patch_download(&self, updater: &Arc<SophonUpdater>) -> PatchDownload {
-        let url = format!(
-            "{}{}/{}",
-            updater.diff.diff_download.url_prefix,
-            updater.diff.diff_download.url_suffix,
-            self.patch_name
-        );
+    pub(crate) fn patch_download(
+        &self,
+        updater: &Arc<SophonUpdater>,
+        diff_info: &DiffInfo,
+    ) -> PatchDownload {
+        let url = diff_info.diff_download.download_url(&self.patch_name);
         let range = self.patch_offset..=(self.patch_offset + self.patch_length - 1);
 
         PatchDownload {

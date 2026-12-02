@@ -1,14 +1,13 @@
 use std::{path::PathBuf, sync::Arc};
 
-use futures::{FutureExt, future::BoxFuture};
+use futures::{FutureExt, StreamExt, future::BoxFuture};
 use reqwest::Client;
 use tokio::sync::Semaphore;
 
 use crate::{
     FilterFn, SortFn, VerificationLevel,
-    api::{
-        ApiContextWrapper, ApiError, protos::SophonPatchProto, schemas::patch_info::DiffInfo,
-    },
+    api::{ApiContextWrapper, ApiError, protos::SophonPatchProto, schemas::patch_info::DiffInfo},
+    client_builder,
     updater::{PatchArgs, SophonUpdater},
 };
 
@@ -155,51 +154,89 @@ impl SophonUpdaterSettings {
     /// Fetch the manifest and build the [`SophonUpdater`]
     pub async fn build(
         self,
-        diff: ApiContextWrapper<'_, DiffInfo>,
+        diff_info: ApiContextWrapper<'_, DiffInfo>,
     ) -> Result<Arc<SophonUpdater>, ApiError> {
-        let manifest = diff.as_ref().patch_manifest().await?.value;
-        let client = diff.ctx.client.clone();
-        let diff = diff.value;
+        self.build_many(&[diff_info]).await
+    }
 
-        Ok(self.build_with_manifest(client, diff, manifest))
+    /// Fetch the manifest and build the [`SophonUpdater`] for multiple components
+    pub async fn build_many(
+        self,
+        diffs: &[ApiContextWrapper<'_, DiffInfo>],
+    ) -> Result<Arc<SophonUpdater>, ApiError> {
+        let client = diffs
+            .first()
+            .map(|wrapper| wrapper.ctx.client.clone())
+            .unwrap_or_else(|| client_builder().build().unwrap());
+        let manifests = futures::stream::iter(diffs)
+            .then(|diff_info| async {
+                diff_info
+                    .as_ref()
+                    .patch_manifest()
+                    .await
+                    .map(|v| (diff_info.value.clone(), v.value))
+            })
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(self.build_with_manifest_many(client, manifests))
     }
 
     /// A version of [`Self::build`] which requires you to fetch the things yourself
     pub fn build_with_manifest(
         self,
         client: Client,
-        diff: DiffInfo,
-        mut manifest: SophonPatchProto,
+        diff_info: DiffInfo,
+        patch_manifest: SophonPatchProto,
+    ) -> Arc<SophonUpdater> {
+        self.build_with_manifest_many(client, vec![(diff_info, patch_manifest)])
+    }
+
+    /// A version of [`Self::build_many`] which requires you to fetch the things yourself
+    pub fn build_with_manifest_many(
+        self,
+        client: Client,
+        mut manifests: Vec<(DiffInfo, SophonPatchProto)>,
     ) -> Arc<SophonUpdater> {
         if let Some(filter_fn) = &self.asset_filter {
-            manifest
-                .patch_assets
-                .retain(|asset| (filter_fn)(&asset.asset_name));
-            manifest.unused_assets.values_mut().for_each(|unused| {
-                unused
-                    .assets
-                    .retain(|unused_asset| (filter_fn)(&unused_asset.file_name))
+            manifests.iter_mut().for_each(|(_, manifest)| {
+                manifest
+                    .patch_assets
+                    .retain(|asset| (filter_fn)(&asset.asset_name));
+                manifest.unused_assets.values_mut().for_each(|unused| {
+                    unused
+                        .assets
+                        .retain(|unused_asset| (filter_fn)(&unused_asset.file_name))
+                });
             });
         }
 
         if let Some(sort_fn) = &self.asset_sort {
-            manifest.patch_assets.sort_unstable_by(|asset_a, asset_b| {
-                (sort_fn)(&asset_a.asset_name, &asset_b.asset_name)
-            });
-            manifest.unused_assets.values_mut().for_each(|unused| {
-                unused.assets.sort_unstable_by(|unused_a, unused_b| {
-                    (sort_fn)(&unused_a.file_name, &unused_b.file_name)
-                })
+            manifests.iter_mut().for_each(|(_, manifest)| {
+                manifest.patch_assets.sort_unstable_by(|asset_a, asset_b| {
+                    (sort_fn)(&asset_a.asset_name, &asset_b.asset_name)
+                });
+                manifest.unused_assets.values_mut().for_each(|unused| {
+                    unused.assets.sort_unstable_by(|unused_a, unused_b| {
+                        (sort_fn)(&unused_a.file_name, &unused_b.file_name)
+                    })
+                });
             });
         }
 
         let download_semaphore = Arc::new(Semaphore::new(self.concurrent_download_streams));
 
-        let minimum_buffer_limit = manifest
-            .patch_assets
+        let minimum_buffer_limit = manifests
             .iter()
-            .flat_map(|asset| asset.asset_patch_chunks.values())
-            .map(|chunk| chunk.patch_length)
+            .flat_map(|(_, manifest)| {
+                manifest
+                    .patch_assets
+                    .iter()
+                    .flat_map(|asset| asset.asset_patch_chunks.values())
+                    .map(|chunk| chunk.patch_length)
+            })
             .max()
             .expect("This patch is literally a nothingburger")
             as usize;
@@ -211,8 +248,7 @@ impl SophonUpdaterSettings {
         Arc::new(SophonUpdater {
             settings: self,
             client,
-            diff,
-            patch_manifest: manifest,
+            diffs: manifests,
             download_semaphore,
             buffer_semaphore,
         })
