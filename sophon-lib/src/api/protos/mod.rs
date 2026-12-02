@@ -61,7 +61,3 @@ impl SophonPatchProto {
         self.patch_assets.extend(other.patch_assets);
     }
 }
-
-// TODO: merge for the diffs (but be aware downlaod URLs are different)
-// another TODO: merge with respect to the download/patch info containing stats
-//      change the API to keep these connected when fetching protobuf manifests?
