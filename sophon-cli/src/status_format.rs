@@ -146,7 +146,6 @@ impl StatusFormatStateful {
 
     pub fn updater_download<'a>(
         self,
-        total_download: u64,
     ) -> impl Fn(sophon_lib::downloader::Message) + Clone + Send + 'a {
         let download_style =
                 ProgressStyle::default_bar()
@@ -155,7 +154,6 @@ impl StatusFormatStateful {
 
         if let StatusFormatStateInner::ProgressBar(pb) = &self.0 {
             pb.reset();
-            pb.set_length(total_download);
             pb.set_style(download_style.clone());
             pb.enable_steady_tick(Duration::from_secs_f32(0.25));
         }
@@ -170,13 +168,9 @@ impl StatusFormatStateful {
 
     fn download_msg_progressbar(progress_bar: &ProgressBar, msg: sophon_lib::downloader::Message) {
         match msg {
-            sophon_lib::downloader::Message::DownloadProgress { progress, .. } => {
-                let reset_eta = progress_bar.position() == 0;
+            sophon_lib::downloader::Message::DownloadProgress { progress, total } => {
+                progress_bar.set_length(total);
                 progress_bar.set_position(progress);
-                if reset_eta {
-                    progress_bar.reset_elapsed();
-                    progress_bar.reset_eta();
-                }
             }
             _ => {}
         }

@@ -156,22 +156,20 @@ impl SophonUpdaterSettings {
         self,
         diff_info: ApiContextWrapper<'_, DiffInfo>,
     ) -> Result<Arc<SophonUpdater>, ApiError> {
-        self.build_many(&[diff_info]).await
+        let diff_infos = [diff_info.value];
+        let diff_info = diff_info.ctx.wrap(diff_infos.as_slice());
+        self.build_many(diff_info).await
     }
 
     /// Fetch the manifest and build the [`SophonUpdater`] for multiple components
     pub async fn build_many(
         self,
-        diffs: &[ApiContextWrapper<'_, DiffInfo>],
+        diffs: ApiContextWrapper<'_, &[DiffInfo]>,
     ) -> Result<Arc<SophonUpdater>, ApiError> {
-        let client = diffs
-            .first()
-            .map(|wrapper| wrapper.ctx.client.clone())
-            .unwrap_or_else(|| client_builder().build().unwrap());
-        let manifests = futures::stream::iter(diffs)
-            .then(|diff_info| async {
+        let client = diffs.ctx.client.clone();
+        let manifests = futures::stream::iter(diffs.map(|patches| patches.iter()))
+            .then(|diff_info| async move {
                 diff_info
-                    .as_ref()
                     .patch_manifest()
                     .await
                     .map(|v| (diff_info.value.clone(), v.value))

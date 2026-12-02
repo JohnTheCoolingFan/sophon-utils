@@ -123,22 +123,20 @@ impl SophonDownloaderSettings {
         self,
         download_info: ApiContextWrapper<'_, ComponentDownloadInfo>,
     ) -> Result<Arc<SophonDownloader>, ApiError> {
-        self.build_many(&[download_info]).await
+        let download_infos = [download_info.value];
+        let download_info = download_info.ctx.wrap(download_infos.as_slice());
+        self.build_many(download_info).await
     }
 
     /// Fetch the manifest and build the [`SophonDownloader`] with multiple components
     pub async fn build_many(
         self,
-        components: &[ApiContextWrapper<'_, ComponentDownloadInfo>],
+        components: ApiContextWrapper<'_, &[ComponentDownloadInfo]>,
     ) -> Result<Arc<SophonDownloader>, ApiError> {
-        let client = components
-            .first()
-            .map(|wrapper| wrapper.ctx.client.clone())
-            .unwrap_or_else(|| client_builder().build().unwrap());
-        let manifests = futures::stream::iter(components)
-            .then(|dl_info| async {
+        let client = components.ctx.client.clone();
+        let manifests = futures::stream::iter(components.map(|dls| dls.iter()))
+            .then(|dl_info| async move {
                 dl_info
-                    .as_ref()
                     .download_manifest()
                     .await
                     .map(|v| (dl_info.value.clone(), v.value))

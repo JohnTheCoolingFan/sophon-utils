@@ -95,35 +95,27 @@ impl DownloadArgs {
 
         output.dl_info(&downloads_info.value)?;
 
-        for download_info in downloads_info.map(|downloads| downloads.manifests.into_iter()) {
-            let total_download = download_info.value.stats.compressed_size;
+        let downloads = downloads_info
+            .ctx
+            .wrap(downloads_info.value.manifests.as_slice());
 
-            let matching_field = download_info.value.matching_field.clone();
+        let downloader = self
+            .extra
+            .to_downloader_settings()
+            .build_many(downloads)
+            .await
+            .expect("Manifest download failed");
 
-            let updater = output.clone().updater_download(total_download);
+        let updater = output.clone().updater_download();
 
-            let downloader = self
-                .extra
-                .to_downloader_settings()
-                .build(download_info)
-                .await
-                .expect("Manifest download failed");
+        let res = downloader
+            .download(self.game.game_dir.clone(), Arc::new(updater))
+            .await;
 
-            let res = downloader
-                .download(self.game.game_dir.clone(), Arc::new(updater))
-                .await;
-
-            if let Err(why) = res {
-                output.abort_msg(&format!(
-                    "Failed to download component `{}`: {why:?}",
-                    matching_field
-                ));
-            } else {
-                output.print_msg(&format!(
-                    "Finished downloading component `{}`",
-                    matching_field
-                ));
-            }
+        if let Err(why) = res {
+            output.abort_msg(&format!("Download failed: {why:?}",));
+        } else {
+            output.print_msg("Download completed");
         }
 
         Ok(())

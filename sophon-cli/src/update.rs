@@ -113,49 +113,42 @@ impl UpdateArgs {
 
         output.update_info(&diffs.value)?;
 
-        for update_manifest in diffs.map(|diffs| diffs.manifests.into_iter()) {
-            let matching_field = update_manifest.value.matching_field.clone();
+        let msg_sink = output.clone().updater_update();
 
-            let msg_sink = output.clone().updater_update();
+        let predownload_dir = cache_dir.join(format!("predownload/{}", self.game.game));
 
-            let predownload_dir =
-                cache_dir.join(format!("predownload/{}/{}", self.game.game, matching_field));
+        let diffs = diffs.ctx.wrap(diffs.value.manifests.as_slice());
 
-            let mut settings = self.extra.to_updater_settings();
-            settings.predownload_dir = Some(predownload_dir.clone());
-            let updater = settings
-                .build(update_manifest)
-                .await
-                .expect("Failed to fetch manifest");
+        let mut settings = self.extra.to_updater_settings();
+        settings.predownload_dir = Some(predownload_dir.clone());
+        let updater = settings
+            .build_many(diffs)
+            .await
+            .expect("Failed to fetch manifest");
 
-            let res = if !(self.predownload_pretend || self.predownload) {
-                let res = updater
-                    .update(self.game.game_dir.clone(), Arc::new(msg_sink))
-                    .await;
-                if res.is_ok() {
-                    // cleanup predownloaded files after applying the patch
-                    let _ = tokio::fs::remove_dir_all(&predownload_dir).await;
-                };
-                res
-            } else {
-                tokio::fs::create_dir_all(&predownload_dir)
-                    .await
-                    .map_err(|err| err.to_string())?;
-                updater.predownload(Arc::new(msg_sink)).await
+        let res = if !(self.predownload_pretend || self.predownload) {
+            let res = updater
+                .update(self.game.game_dir.clone(), Arc::new(msg_sink))
+                .await;
+            if res.is_ok() {
+                // cleanup predownloaded files after applying the patch
+                let _ = tokio::fs::remove_dir_all(&predownload_dir).await;
             };
+            res
+        } else {
+            tokio::fs::create_dir_all(&predownload_dir)
+                .await
+                .map_err(|err| err.to_string())?;
+            updater.predownload(Arc::new(msg_sink)).await
+        };
 
-            if let Err(why) = res {
-                output.abort_msg(&format!(
-                    "Failed to update component `{matching_field}`: {why:?}",
-                ));
+        if let Err(why) = res {
+            output.abort_msg(&format!("Update failed: {why:?}",));
+        } else {
+            if self.predownload_pretend || self.predownload {
+                output.print_msg("Predownload completed");
             } else {
-                if self.predownload_pretend || self.predownload {
-                    output.print_msg(&format!(
-                        "Predownload complete for component `{matching_field}`",
-                    ));
-                } else {
-                    output.print_msg(&format!("Done updating component `{matching_field}`",));
-                }
+                output.print_msg("Update completed");
             }
         }
 
