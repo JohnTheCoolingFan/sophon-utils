@@ -46,7 +46,6 @@ impl UpdateArgs {
         mut self,
         game_edition: GameEdition,
         cache_dir: PathBuf,
-        thread_count: usize,
     ) -> Result<(), String> {
         let output_format = self
             .extra

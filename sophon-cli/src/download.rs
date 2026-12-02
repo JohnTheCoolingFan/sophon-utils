@@ -33,12 +33,7 @@ pub struct DownloadArgs {
 }
 
 impl DownloadArgs {
-    pub async fn download(
-        self,
-        edition: GameEdition,
-        temp_dir: PathBuf,
-        threads: usize,
-    ) -> Result<(), String> {
+    pub async fn download(self, edition: GameEdition) -> Result<(), String> {
         tokio::fs::create_dir_all(&self.game.game_dir)
             .await
             .unwrap();

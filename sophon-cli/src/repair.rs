@@ -35,12 +35,7 @@ pub struct RepairArgs {
 }
 
 impl RepairArgs {
-    pub async fn repair(
-        mut self,
-        edition: GameEdition,
-        temp_dir: PathBuf,
-        threads: usize,
-    ) -> Result<(), String> {
+    pub async fn repair(mut self, edition: GameEdition) -> Result<(), String> {
         let output_format = self
             .extra
             .status_format

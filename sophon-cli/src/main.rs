@@ -37,8 +37,8 @@ struct Cli {
     cache_dir: PathBuf,
 
     /// Thread limit for the commands that use multiple threads
-    #[arg(short = 'T', long, global = true, default_value_t = 2)]
-    threads: usize,
+    #[arg(short = 'T', long, global = true)]
+    threads: Option<usize>,
 
     #[command(subcommand)]
     action: Action,
@@ -168,8 +168,7 @@ fn init_tracing() {
     registry.init()
 }
 
-#[tokio::main]
-async fn main() -> Result<(), String> {
+fn main() -> Result<(), String> {
     init_tracing();
 
     let cli_args = Cli::parse();
@@ -177,27 +176,27 @@ async fn main() -> Result<(), String> {
 
     // TODO? custom error type
 
-    match cli_args.action {
-        Action::Dump {
-            format,
-            target,
-            verbosity,
-        } => {
-            target
-                .dump_api_data(edition, api_data::decide_format(format), verbosity)
-                .await
-        }
-        Action::Download(args) => {
-            args.download(edition, cli_args.cache_dir, cli_args.threads)
-                .await
-        }
-        Action::Repair(args) => {
-            args.repair(edition, cli_args.cache_dir, cli_args.threads)
-                .await
-        }
-        Action::Update(args) => {
-            args.update(edition, cli_args.cache_dir, cli_args.threads)
-                .await
-        }
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    runtime.enable_all();
+    if let Some(threads) = cli_args.threads {
+        runtime.max_blocking_threads(threads);
     }
+    let runtime = runtime.build().expect("Failed building the Runtime");
+
+    runtime.block_on(async move {
+        match cli_args.action {
+            Action::Dump {
+                format,
+                target,
+                verbosity,
+            } => {
+                target
+                    .dump_api_data(edition, api_data::decide_format(format), verbosity)
+                    .await
+            }
+            Action::Download(args) => args.download(edition).await,
+            Action::Repair(args) => args.repair(edition).await,
+            Action::Update(args) => args.update(edition, cli_args.cache_dir).await,
+        }
+    })
 }
