@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use futures::StreamExt;
 use reqwest::Client;
 use tokio::sync::Semaphore;
 
@@ -9,6 +10,7 @@ use crate::{
         ApiContextWrapper, ApiError, protos::SophonManifestProto,
         schemas::download_info::ComponentDownloadInfo,
     },
+    client_builder,
     downloader::SophonDownloader,
 };
 
@@ -121,11 +123,32 @@ impl SophonDownloaderSettings {
         self,
         download_info: ApiContextWrapper<'_, ComponentDownloadInfo>,
     ) -> Result<Arc<SophonDownloader>, ApiError> {
-        let manifest = download_info.as_ref().download_manifest().await?.value;
-        let client = download_info.ctx.client.clone();
-        let download_info = download_info.value;
+        self.build_many(&[download_info]).await
+    }
 
-        Ok(self.build_with_manifest(client, download_info, manifest))
+    /// Fetch the manifest and build the [`SophonDownloader`] with multiple components
+    pub async fn build_many(
+        self,
+        components: &[ApiContextWrapper<'_, ComponentDownloadInfo>],
+    ) -> Result<Arc<SophonDownloader>, ApiError> {
+        let client = components
+            .first()
+            .map(|wrapper| wrapper.ctx.client.clone())
+            .unwrap_or_else(|| client_builder().build().unwrap());
+        let manifests = futures::stream::iter(components)
+            .then(|dl_info| async {
+                dl_info
+                    .as_ref()
+                    .download_manifest()
+                    .await
+                    .map(|v| (dl_info.value.clone(), v.value))
+            })
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(self.build_with_manifest_many(client, manifests))
     }
 
     /// A version of [`Self::build`] which requires you to fetch the things yourself
@@ -133,38 +156,55 @@ impl SophonDownloaderSettings {
         self,
         client: Client,
         download_info: ComponentDownloadInfo,
-        mut manifest: SophonManifestProto,
+        manifest: SophonManifestProto,
     ) -> Arc<SophonDownloader> {
-        let is_compressed = download_info.chunk_download.compression == 1;
+        self.build_with_manifest_many(client, vec![(download_info, manifest)])
+    }
 
+    /// A version of [`Self::build_many`] which requires you to fetch the things yourself
+    pub fn build_with_manifest_many(
+        self,
+        client: Client,
+        mut manifests: Vec<(ComponentDownloadInfo, SophonManifestProto)>,
+    ) -> Arc<SophonDownloader> {
         if let Some(filter_fn) = &self.asset_filter {
-            manifest
-                .assets
-                .retain(|asset| (filter_fn)(&asset.asset_name));
+            manifests.iter_mut().for_each(|(_, manifest)| {
+                manifest
+                    .assets
+                    .retain(|asset| (filter_fn)(&asset.asset_name))
+            });
         }
 
         if let Some(sort_fn) = &self.asset_sort {
-            manifest.assets.sort_unstable_by(|asset_a, asset_b| {
-                (sort_fn)(&asset_a.asset_name, &asset_b.asset_name)
-            });
+            manifests.iter_mut().for_each(|(_, manifest)| {
+                manifest.assets.sort_unstable_by(|asset_a, asset_b| {
+                    (sort_fn)(&asset_a.asset_name, &asset_b.asset_name)
+                });
+            })
         } else {
-            manifest
-                .assets
-                .sort_unstable_by_key(|asset| asset.asset_size)
+            manifests.iter_mut().for_each(|(_, manifest)| {
+                manifest
+                    .assets
+                    .sort_unstable_by_key(|asset| asset.asset_size)
+            })
         }
 
         let chunk_semaphore = Arc::new(Semaphore::new(self.concurrent_download_streams));
 
-        let minimum_buffer_limit = manifest
-            .assets
+        let minimum_buffer_limit = manifests
             .iter()
-            .flat_map(|asset| &asset.asset_chunks)
-            .map(|chunk| {
-                if is_compressed {
-                    chunk.chunk_size
-                } else {
-                    chunk.chunk_size_decompressed
-                }
+            .flat_map(|(dl_info, manifest)| {
+                manifest
+                    .assets
+                    .iter()
+                    .flat_map(|asset| &asset.asset_chunks)
+                    .map(|chunk| {
+                        if dl_info.chunk_download.is_compressed() {
+                            chunk.chunk_size
+                        } else {
+                            chunk.chunk_size_decompressed
+                        }
+                    })
             })
             .max()
             .expect("Hey Jimmy, give me a manifest with nothing")
@@ -182,8 +222,7 @@ impl SophonDownloaderSettings {
 
         Arc::new(SophonDownloader {
             client,
-            download_info,
-            manifest,
+            manifests,
             settings: self,
             chunk_semaphore,
             buffer_semaphore,

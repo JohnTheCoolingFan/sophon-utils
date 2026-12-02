@@ -15,22 +15,40 @@ use tracing::Level;
 use super::DownloadError;
 use crate::{
     VerificationLevel,
-    api::protos::SophonManifestAssetProperty,
+    api::{
+        protos::{SophonManifestAssetProperty, SophonManifestProto},
+        schemas::download_info::ComponentDownloadInfo,
+    },
     downloader::{SophonDownloader, chunk::ChunkDownload, progress::ProgressCounter},
     utils::{attempts::with_retries, hashing::check_file},
 };
+
+impl ComponentDownloadInfo {
+    pub(crate) fn asset_downloads(
+        &self,
+        downloader: &Arc<SophonDownloader>,
+        manifest: &SophonManifestProto,
+        game_dir: &Path,
+    ) -> impl Iterator<Item = AssetDownload> {
+        manifest
+            .assets
+            .iter()
+            .map(|asset| asset.asset_download(downloader, self, game_dir))
+    }
+}
 
 impl SophonManifestAssetProperty {
     pub(crate) fn asset_download(
         &self,
         downloader: &Arc<SophonDownloader>,
+        download_info: &ComponentDownloadInfo,
         game_dir: &Path,
     ) -> AssetDownload {
         let target_path = game_dir.join(&self.asset_name);
         let chunks = self
             .asset_chunks
             .iter()
-            .map(|chunk| chunk.chunk_download(downloader))
+            .map(|chunk| chunk.chunk_download(download_info, downloader))
             .collect();
 
         AssetDownload {

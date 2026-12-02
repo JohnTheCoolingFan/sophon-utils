@@ -27,8 +27,7 @@ pub use settings::SophonDownloaderSettings;
 #[derive(Debug)]
 pub struct SophonDownloader {
     client: Client,
-    download_info: ComponentDownloadInfo,
-    manifest: SophonManifestProto,
+    manifests: Vec<(ComponentDownloadInfo, SophonManifestProto)>,
     settings: SophonDownloaderSettings,
     chunk_semaphore: Arc<Semaphore>,
     buffer_semaphore: Arc<Semaphore>,
@@ -40,28 +39,23 @@ impl SophonDownloader {
         game_dir: PathBuf,
         message_sink: Arc<dyn Fn(Message) + Send + Sync>,
     ) -> Result<(), DownloadError> {
-        let counter = ProgressCounter::new(
-            message_sink,
-            self.download_info.stats.compressed_size,
-            self.download_info.stats.file_count,
-        );
+        let counter = self.progress_counter(message_sink);
 
         if self.settings.check_free_space {
-            check_free_space(
-                &game_dir,
-                self.manifest
+            let paths = self.manifests.iter().flat_map(|(_, manifest)| {
+                manifest
                     .assets
                     .iter()
-                    .map(|asset| (game_dir.join(&asset.asset_name), asset.asset_size)),
-            )?;
+                    .map(|asset| (game_dir.join(&asset.asset_name), asset.asset_size))
+            });
+            check_free_space(&game_dir, paths)?;
         }
 
-        let mut files_stream = futures::stream::iter(self.manifest.assets.iter())
-            .map(|asset| {
-                let asset_dl = asset.asset_download(&self, &game_dir);
-
-                asset_dl.download(self.settings.file_retries, counter.clone())
-            })
+        let mut files_stream =
+            futures::stream::iter(self.manifests.iter().flat_map(|(dl_info, manifest)| {
+                dl_info.asset_downloads(&self, manifest, &game_dir)
+            }))
+            .map(|asset_dl| asset_dl.download(self.settings.file_retries, counter.clone()))
             .buffered(self.settings.concurrent_files);
 
         while let Some(res) = files_stream.next().await {
@@ -71,7 +65,32 @@ impl SophonDownloader {
         Ok(())
     }
 
-    pub(crate) fn is_compressed(&self) -> bool {
-        self.download_info.chunk_download.compression == 1
+    fn progress_counter(
+        &self,
+        message_sink: Arc<dyn Fn(Message) + Send + Sync>,
+    ) -> ProgressCounter {
+        let assets_iter = self.manifests.iter().flat_map(|(dl_info, manifest)| {
+            manifest.assets.iter().zip(core::iter::repeat(dl_info))
+        });
+
+        let total_bytes = assets_iter
+            .clone()
+            .map(|(asset, dl_info)| {
+                asset
+                    .asset_chunks
+                    .iter()
+                    .map(|chunk| {
+                        if dl_info.chunk_download.is_compressed() {
+                            chunk.chunk_size
+                        } else {
+                            chunk.chunk_size_decompressed
+                        }
+                    })
+                    .sum::<u64>()
+            })
+            .sum();
+
+        let total_files = assets_iter.count() as u64;
+        ProgressCounter::new(message_sink, total_bytes, total_files)
     }
 }

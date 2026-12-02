@@ -40,22 +40,29 @@ impl SophonDownloader {
         game_dir: PathBuf,
         reporter: Box<dyn Fn(RepairProgress) + Send + Sync>,
     ) -> Result<CheckReport, DownloadError> {
-        let counter = ProgressCounter::new(self.manifest.assets.len() as u32);
+        let counter = self.repair_counter();
         let verification_level = self.settings.file_verification;
-        let results = futures::stream::iter(self.manifest.assets.iter().map(|asset| {
-            let asset_name = asset.asset_name.clone();
-            let file_path = game_dir.join(&asset.asset_name);
-            let expected_size = asset.asset_size;
-            let expected_hash = asset.asset_hash_md5.clone();
+        let results = futures::stream::iter(
+            self.manifests
+                .iter()
+                .flat_map(|(_, manifest)| manifest.assets.iter())
+                .map(|asset| {
+                    let asset_name = asset.asset_name.clone();
+                    let file_path = game_dir.join(&asset.asset_name);
+                    let expected_size = asset.asset_size;
+                    let expected_hash = asset.asset_hash_md5.clone();
 
-            async move {
-                verification_level
-                    .check_file(&file_path, expected_size, &expected_hash)
-                    // Result<Option<FailedCheck>> -> Result<Option<(String, FailedCheck)>>
-                    .map(|res| res.map(|check_status| check_status.map(|fail| (asset_name, fail))))
-                    .await
-            }
-        }))
+                    async move {
+                        verification_level
+                            .check_file(&file_path, expected_size, &expected_hash)
+                            // Result<Option<FailedCheck>> -> Result<Option<(String, FailedCheck)>>
+                            .map(|res| {
+                                res.map(|check_status| check_status.map(|fail| (asset_name, fail)))
+                            })
+                            .await
+                    }
+                }),
+        )
         // this is how the concurrent amount of checked files is limited
         .buffer_unordered(self.settings.concurrent_files)
         // progress reporting
@@ -82,14 +89,14 @@ impl SophonDownloader {
         game_dir: PathBuf,
         reporter: Arc<dyn Fn(RepairProgress) + Send + Sync>,
     ) -> Result<(), DownloadError> {
-        let counter = ProgressCounter::new(self.manifest.assets.len() as u32);
+        let counter = self.repair_counter();
 
-        let mut results = futures::stream::iter(self.manifest.assets.iter().map(|asset| {
-            let asset_dl = asset.asset_download(&self, &game_dir);
-
-            asset_dl.repair(self.settings.file_retries)
-        }))
-        .buffered(self.settings.concurrent_files);
+        let mut results =
+            futures::stream::iter(self.manifests.iter().flat_map(|(dl_info, manifest)| {
+                dl_info.asset_downloads(&self, manifest, &game_dir)
+            }))
+            .map(|asset| asset.repair(self.settings.file_retries))
+            .buffered(self.settings.concurrent_files);
 
         while let Some(repair_result) = results.next().await {
             let repair_result = repair_result?;
@@ -101,6 +108,15 @@ impl SophonDownloader {
         }
 
         Ok(())
+    }
+
+    fn repair_counter(&self) -> ProgressCounter {
+        ProgressCounter::new(
+            self.manifests
+                .iter()
+                .map(|(dl_info, _)| dl_info.stats.file_count as u32)
+                .sum(),
+        )
     }
 }
 

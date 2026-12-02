@@ -106,6 +106,10 @@ impl DownloadInfo {
     pub fn download_url(&self, id: &str) -> String {
         format!("{}{}/{id}", self.url_prefix, self.url_suffix)
     }
+
+    pub fn is_compressed(&self) -> bool {
+        self.compression == 1
+    }
 }
 
 #[serde_as]

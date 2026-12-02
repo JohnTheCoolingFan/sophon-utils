@@ -9,17 +9,18 @@ use tracing::Level;
 
 use crate::{
     SizeAndHash,
-    api::protos::SophonManifestAssetChunk,
+    api::{protos::SophonManifestAssetChunk, schemas::download_info::ComponentDownloadInfo},
     downloader::{DownloadError, SophonDownloader},
     utils::{attempts::with_retries, hashing::FailedCheck},
 };
 
 impl SophonManifestAssetChunk {
-    pub(crate) fn chunk_download(&self, downloader: &Arc<SophonDownloader>) -> ChunkDownload {
-        let chunk_url = downloader
-            .download_info
-            .chunk_download
-            .download_url(&self.chunk_name);
+    pub(crate) fn chunk_download(
+        &self,
+        download_info: &ComponentDownloadInfo,
+        downloader: &Arc<SophonDownloader>,
+    ) -> ChunkDownload {
+        let chunk_url = download_info.chunk_download.download_url(&self.chunk_name);
         ChunkDownload {
             downloader: downloader.clone(),
             url: chunk_url,
@@ -28,10 +29,13 @@ impl SophonManifestAssetChunk {
                 size: self.chunk_size_decompressed,
                 md5: self.chunk_decompressed_hash_md5.clone(),
             },
-            compressed: downloader.is_compressed().then(|| SizeAndHash {
-                size: self.chunk_size,
-                md5: self.chunk_compressed_hash_md5.clone(),
-            }),
+            compressed: download_info
+                .chunk_download
+                .is_compressed()
+                .then(|| SizeAndHash {
+                    size: self.chunk_size,
+                    md5: self.chunk_compressed_hash_md5.clone(),
+                }),
         }
     }
 }
