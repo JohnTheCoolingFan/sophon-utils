@@ -62,7 +62,4 @@ jobs:
         if: ${{ forgejo.event_name == 'release' }}
         uses: https://code.vexcited.com/forgejo/upload-release-assets@v1
         with:
-          assets: |
-            sophon-cli-${{ matrix.arch }}-${{ matrix.clib }}
-          token: ${{ forgejo.token }}
-          tag: ${{ forgejo.ref_name }}
+          files: sophon-cli-${{ matrix.arch }}-${{ matrix.clib }}
