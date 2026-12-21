@@ -1,29 +1,68 @@
+name: Build release binary
+
 on: 
+  workflow_dispatch:
   release:
     types: [published]
 
 jobs:
   build-and-upload:
-    runs-on: selfhosted
+    strategy:
+      matrix:
+        os: [trixie, alpine]
+        arch: [x86_64, aarch64]
+        include:
+          - os: trixie
+            clib: gnu
+          - os: alpine
+            clib: musl
+
+    runs-on: ${{ matrix.os }}
+    name: Build release binary (${{ matrix.clib }} ${{ matrix.arch }})
+
     steps:
       - uses: actions/checkout@v5
 
-      - name: Setup rust toolchain and cache
-        uses: https://codeberg.org/prjunnamed/setup-rust-toolchain@f0e3fff1ca3442708aa9fb8156820eb859d80846
+      - name: Install the toolchain
+        run: rustup target add ${{ matrix.arch }}-unknown-linux-${{ matrix.clib }}
 
       - name: Install build dependencies
+        env:
+          RUNNER_OS: ${{ matrix.os }}
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt update
-          sudo apt install protobuf-compiler
+          case ${RUNNER_OS} in
+            "trixie")
+              apt -y update
+              apt -y install protobuf-compiler
+              ;;
+            "alpine")
+              apk add --no-cache protobuf
+              ;;
+            *)
+              echo "Unknown os variant: ${RUNNER_OS}"
+              exit 1
+              ;;
+          esac
 
       - name: Build
+        env:
+          CC_x86_64_unknown_linux_musl: x86_64-elf-gcc
+          CC_x86_64_unknown_linux_gnu: x86_64-linux-gnu-gcc-14
         run: |
-          cargo build --release --bin sophon-cli
+          cargo build --release --bin sophon-cli --verbose --target ${{ matrix.arch }}-unknown-linux-${{ matrix.clib }}
+          cp target/${{ matrix.arch }}-unknown-linux-${{ matrix.clib }}/release/sophon-cli sophon-cli-${{ matrix.arch }}-${{ matrix.clib }}
+
+      - name: Upload built binary as an artifact
+        uses: forgejo/upload-artifact@v4
+        with:
+          path: sophon-cli-${{ matrix.arch }}-${{ matrix.clib }}
 
       - name: Upload built binary to the release
-        uses: https://git.michaelsasser.org/actions/upload-release-assets@v1
+        if: ${{ forgejo.event_name == 'release' }}
+        uses: https://code.vexcited.com/forgejo/upload-release-assets@v1
         with:
           assets: |
-            target/release/sophon-cli
-          token: ${{ forge.token }}
-          tag: ${{ forge.ref_name }}
+            sophon-cli-${{ matrix.arch }}-${{ matrix.clib }}
+          token: ${{ forgejo.token }}
+          tag: ${{ forgejo.ref_name }}
